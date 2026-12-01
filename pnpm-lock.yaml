@@ -54,8 +54,8 @@ importers:
         specifier: ^6.1.6
         version: 6.1.6(@types/react@19.3.0)(react@19.3.1)
       react-helmet-async:
-        specifier: ^3.1.0
-        version: 3.1.0(react@19.3.1)
+        specifier: ^3.2.0
+        version: 3.2.0(react@19.3.1)
       react-infinite-scroll-component:
         specifier: ^7.2.1
         version: 7.2.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2028,8 +2028,8 @@ packages:
   react-fast-compare@3.2.4:
     resolution: {integrity: sha512-YbkgZfjvuokdt6zR8Oki8Bt4QXAZim/9HKSUr5J23GVyX2o8sYD/JlKSFrJvEFIPjotWvkGY7DgUS+udyr8cEw==}
 
-  react-helmet-async@3.1.0:
-    resolution: {integrity: sha512-IRwyrrgRCrtEEZoFb54Q/otpzGpWnOFV8bdY1C5VWovgtyOXq1jC/KCFs4xOxDaoKdTHPLta3qP2tI8QjDunQA==}
+  react-helmet-async@3.2.0:
+    resolution: {integrity: sha512-PpArgNKASlXaxjB1p63QrH4DI5njQOt89i5cUaAz4Be+nBGEOhOUi2ykkDCFRJ5UPRVrzJfTXdRUL5/dHdPxCA==}
     peerDependencies:
       react: ^16.6.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
@@ -4084,7 +4084,7 @@ snapshots:
 
   react-fast-compare@3.2.4: {}
 
-  react-helmet-async@3.1.0(react@19.3.1):
+  react-helmet-async@3.2.0(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-fast-compare: 3.2.4
