@@ -193,7 +193,7 @@ jobs:
           ./bin/forbid
 
       - name: Unused dependencies
-        uses: bnjbvr/cargo-machete@e63e5dc335b5b238aca9fd9b79650a1f5ee45f42
+        uses: bnjbvr/cargo-machete@0d7b0dba9fa90eff25b0af9b787bd31f1062e10a
 
       - name: Build
         run: cargo build --workspace --all-features --all-targets
