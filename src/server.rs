@@ -3573,6 +3573,7 @@ mod tests {
         likes: 0,
         rating: 1,
         timestamp: reviews[0].timestamp.clone(),
+        term: None,
         user_id: "test".into(),
       }]
     );
