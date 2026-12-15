@@ -3,21 +3,26 @@ use super::*;
 #[derive(Debug)]
 pub(crate) struct Initializer {
   db: Db,
-  options: InitializeOptions,
+  multithreaded: bool,
+  seeds: Vec<Seed>,
 }
 
 impl Initializer {
   const COURSE_COLLECTION: &'static str = "courses";
   const INSTRUCTOR_COLLECTION: &'static str = "instructors";
 
-  pub(crate) fn new(db: Db, options: InitializeOptions) -> Self {
-    Self { db, options }
+  pub(crate) fn new(db: Db, options: InitializeOptions) -> Result<Self> {
+    Ok(Self {
+      db,
+      multithreaded: options.multithreaded,
+      seeds: Seed::collect(&options)?,
+    })
   }
 
   pub(crate) async fn run(&self) -> Result {
     self.index().await?;
-    self.seed().await?;
-    Ok(())
+
+    self.seed().await
   }
 
   async fn index(&self) -> Result {
@@ -65,15 +70,19 @@ impl Initializer {
   }
 
   async fn populate<
-    Item: Send,
+    Item: DeserializeOwned + Send,
     Fut: Future<Output = Result> + Send + 'static,
     F: Fn(Db, Item) -> Fut,
   >(
     &self,
-    items: Vec<Item>,
+    path: &Path,
     runner: F,
   ) -> Result {
-    if self.options.multithreaded {
+    let reader = BufReader::new(File::open(path)?);
+
+    let items = serde_json::from_reader::<_, Vec<Item>>(reader)?;
+
+    if self.multithreaded {
       let tasks = items
         .into_iter()
         .map(|item| tokio::task::spawn(runner(self.db.clone(), item)));
@@ -94,24 +103,24 @@ impl Initializer {
   async fn seed(&self) -> Result {
     info!("Seeding the database...");
 
-    for path in seed_paths(&self.options)? {
-      match Seed::read(&path)? {
-        Seed::CourseAverages(course_averages) => {
+    for seed in &self.seeds {
+      match seed {
+        Seed::CourseAverages(path) => {
           info!("Seeding course averages from {}...", path.display());
 
-          let runner = |db: Db, item: CourseAverage| async move {
-            db.add_course_average(item).await?;
-            Ok(())
+          let runner = |db: Db, average| async move {
+            db.add_course_average(average).await
           };
 
-          self.populate(course_averages, runner).await?;
+          self.populate(path, runner).await?;
         }
-        Seed::Courses(courses) => {
+        Seed::Courses(path) => {
           info!("Seeding courses from {}...", path.display());
 
-          let runner = |db: Db, item: Course| async move {
-            let instructors = item.instructors.clone();
-            db.add_course(item).await?;
+          let runner = |db: Db, course: Course| async move {
+            let instructors = course.instructors.clone();
+
+            db.add_course(course).await?;
 
             for instructor in instructors {
               db.add_instructor(instructor).await?;
@@ -120,25 +129,19 @@ impl Initializer {
             Ok(())
           };
 
-          self.populate(courses, runner).await?;
+          self.populate(path, runner).await?;
         }
-        Seed::Reviews(reviews) => {
+        Seed::Reviews(path) => {
           info!("Seeding reviews from {}...", path.display());
 
-          let runner = |db: Db, item: Review| async move {
-            match db.add_review(item).await {
+          let runner = |db: Db, review| async move {
+            match db.add_review(review).await {
               Ok(()) | Err(Error::ReviewAlreadyExists) => Ok(()),
               Err(error) => Err(error),
             }
           };
 
-          self.populate(reviews, runner).await?;
-        }
-        Seed::Unknown => {
-          warn!(
-            "Unknown seed type encountered from {}, continuing...",
-            path.display()
-          );
+          self.populate(path, runner).await?;
         }
       }
     }

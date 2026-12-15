@@ -19,6 +19,8 @@ use {
   std::{
     collections::HashSet,
     env, fs,
+    fs::File,
+    io::BufReader,
     num::TryFromIntError,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -45,4 +47,4 @@ mod seed;
 mod str_ext;
 mod utils;
 
-pub use crate::{db::Db, error::Error, seed::seed_paths};
+pub use crate::{db::Db, error::Error};
