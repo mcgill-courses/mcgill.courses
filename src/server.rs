@@ -42,13 +42,13 @@ impl Server {
     let db = Arc::new(Db::connect(&self.db_name).await?);
 
     if self.initialize {
-      let options = InitializeOptions {
+      let initializer = db.initializer(InitializeOptions {
         latest_courses: self.latest_courses,
         multithreaded: self.multithreaded,
         skip_courses: self.skip_courses,
         skip_reviews: self.skip_reviews,
         source: self.source,
-      };
+      })?;
 
       let client = if env::var("ENV").is_ok_and(|env| env == "production") {
         Some(S3Client::new(
@@ -61,11 +61,9 @@ impl Server {
         None
       };
 
-      let db = db.clone();
-
       tokio::spawn(async move {
         if let Err(error) =
-          Self::initialize(&db, options, client.as_ref()).await
+          Self::initialize(&initializer, client.as_ref()).await
         {
           error!("error: {error}");
         }
@@ -117,25 +115,24 @@ impl Server {
   }
 
   async fn initialize(
-    db: &Db,
-    options: InitializeOptions,
+    initializer: &Initializer,
     client: Option<&impl Object>,
   ) -> Result {
     let Some(client) = client else {
-      db.initialize(options).await?;
-      return Ok(());
+      return initializer.run().await.map_err(Error::from);
     };
 
-    let hash = options.hash()?;
+    let hash = source_hash(initializer.paths())?;
 
-    if client.get("mcgill.courses", "source-hash").await?.as_ref()
-      != Some(&hash)
-    {
-      db.initialize(options).await?;
-      client.put("mcgill.courses", "source-hash", hash).await?;
+    let previous = client.get("mcgill.courses", "source-hash").await?;
+
+    if previous.as_ref() == Some(&hash) {
+      return Ok(());
     }
 
-    Ok(())
+    initializer.run().await?;
+
+    client.put("mcgill.courses", "source-hash", hash).await
   }
 
   async fn app(config: AppConfig<'_>) -> Result<Router> {
@@ -397,8 +394,12 @@ mod tests {
     serde_json::json,
     std::{
       collections::HashSet,
-      sync::atomic::{AtomicUsize, Ordering},
+      sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+      },
     },
+    tempfile::tempdir,
     tower::{Service, ServiceExt},
   };
 
@@ -473,51 +474,6 @@ mod tests {
     PathBuf::from("crates/db/test-seeds/mini.json")
   }
 
-  #[tokio::test]
-  async fn source_hash_is_saved_only_after_successful_seeding() {
-    struct Store(std::sync::OnceLock<Vec<u8>>);
-
-    #[async_trait]
-    impl Object for Store {
-      async fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self.0.get().cloned())
-      }
-
-      async fn put(&self, _: &str, _: &str, value: Vec<u8>) -> Result {
-        self.0.set(value).unwrap();
-        Ok(())
-      }
-    }
-
-    let TestContext { db, .. } = TestContext::new().await;
-    let directory = tempfile::tempdir().unwrap();
-    let source = directory.path().join("courses.json");
-    let options = || InitializeOptions {
-      source: source.clone(),
-      ..Default::default()
-    };
-    let store = Store(std::sync::OnceLock::new());
-
-    fs::write(&source, "[").unwrap();
-    let error = Server::initialize(&db, options(), Some(&store))
-      .await
-      .unwrap_err();
-    assert_eq!(
-      error.to_string(),
-      "json error: EOF while parsing a list at line 1 column 1"
-    );
-    assert_eq!(store.0.get(), None);
-
-    fs::write(&source, "[]").unwrap();
-    Server::initialize(&db, options(), Some(&store))
-      .await
-      .unwrap();
-    assert_eq!(store.0.get(), Some(&options().hash().unwrap()));
-    Server::initialize(&db, options(), Some(&store))
-      .await
-      .unwrap();
-  }
-
   async fn mock_login(
     session_store: MongodbSessionStore,
     id: &str,
@@ -549,6 +505,65 @@ mod tests {
       )
       .unwrap()
     }
+  }
+
+  #[tokio::test]
+  async fn source_hash_is_saved_only_after_successful_seeding() {
+    struct Store(OnceLock<Vec<u8>>);
+
+    #[async_trait]
+    impl Object for Store {
+      async fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self.0.get().cloned())
+      }
+
+      async fn put(&self, _: &str, _: &str, value: Vec<u8>) -> Result {
+        self.0.set(value).unwrap();
+
+        Ok(())
+      }
+    }
+
+    let TestContext { db, .. } = TestContext::new().await;
+
+    let directory = tempdir().unwrap();
+
+    let source = directory.path().join("courses.json");
+
+    fs::write(&source, "[").unwrap();
+    fs::write(directory.path().join("reviews.json"), "foo").unwrap();
+
+    let initializer = db
+      .initializer(InitializeOptions {
+        source: directory.path().to_path_buf(),
+        skip_reviews: true,
+        ..Default::default()
+      })
+      .unwrap();
+
+    let store = Store(OnceLock::new());
+
+    let initialize = || Server::initialize(&initializer, Some(&store));
+
+    let error = initialize().await.unwrap_err();
+
+    assert_eq!(
+      error.to_string(),
+      "json error: EOF while parsing a list at line 1 column 1"
+    );
+
+    assert_eq!(store.0.get(), None);
+
+    fs::write(&source, "[]").unwrap();
+
+    initialize().await.unwrap();
+
+    assert_eq!(
+      store.0.get(),
+      Some(&source_hash([source.as_path()]).unwrap())
+    );
+
+    initialize().await.unwrap();
   }
 
   #[cfg(not(feature = "e2e"))]

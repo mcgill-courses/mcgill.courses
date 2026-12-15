@@ -45,7 +45,11 @@ impl Db {
   }
 
   pub async fn initialize(&self, options: InitializeOptions) -> Result {
-    Initializer::new(self.clone(), options).run().await
+    self.initializer(options)?.run().await
+  }
+
+  pub fn initializer(&self, options: InitializeOptions) -> Result<Initializer> {
+    Initializer::new(self.clone(), options)
   }
 
   pub async fn courses(

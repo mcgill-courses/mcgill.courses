@@ -4,7 +4,7 @@ use {
     auth::{AuthRedirect, COOKIE_NAME, MCGILL_TENANT_ID, OAuthClient},
     documentation::Documentation,
     error::Error,
-    hash::Hash,
+    hash::source_hash,
     object::Object,
     server::Server,
     session_store::MongodbSessionStore,
@@ -34,7 +34,7 @@ use {
   base64::{Engine, engine::general_purpose::STANDARD},
   chrono::prelude::*,
   clap::Parser,
-  db::{Db, seed_paths},
+  db::{Db, Initializer},
   dotenv::dotenv,
   http::{
     HeaderMap, HeaderValue, Method, Request, StatusCode, header,

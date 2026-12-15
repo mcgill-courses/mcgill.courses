@@ -19,13 +19,15 @@ use {
   std::{
     collections::HashSet,
     env, fs,
+    fs::File,
+    io::BufReader,
     num::TryFromIntError,
     path::{Path, PathBuf},
     sync::LazyLock,
   },
   tokio::task::JoinError,
   tracing::{info, warn},
-  {initializer::Initializer, seed::Seed, str_ext::StrExt, utils::*},
+  {seed::Seed, str_ext::StrExt, utils::*},
 };
 
 #[cfg(test)]
@@ -45,4 +47,4 @@ mod seed;
 mod str_ext;
 mod utils;
 
-pub use crate::{db::Db, error::Error, seed::seed_paths};
+pub use crate::{db::Db, error::Error, initializer::Initializer};
