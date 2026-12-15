@@ -34,7 +34,7 @@ use {
   base64::{Engine, engine::general_purpose::STANDARD},
   chrono::prelude::*,
   clap::Parser,
-  db::Db,
+  db::{Db, seed_paths},
   dotenv::dotenv,
   http::{
     HeaderMap, HeaderValue, Method, Request, StatusCode, header,
@@ -99,7 +99,6 @@ use {
   },
   utoipa_scalar::{Scalar, Servable},
   uuid::Uuid,
-  walkdir::WalkDir,
 };
 
 mod assets;

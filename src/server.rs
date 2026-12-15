@@ -42,7 +42,13 @@ impl Server {
     let db = Arc::new(Db::connect(&self.db_name).await?);
 
     if self.initialize {
-      let source_hash = self.source.hash()?;
+      let options = InitializeOptions {
+        latest_courses: self.latest_courses,
+        multithreaded: self.multithreaded,
+        skip_courses: self.skip_courses,
+        skip_reviews: self.skip_reviews,
+        source: self.source,
+      };
 
       let client = if env::var("ENV").is_ok_and(|env| env == "production") {
         Some(S3Client::new(
@@ -55,35 +61,15 @@ impl Server {
         None
       };
 
-      let prev_hash = match client {
-        Some(ref client) => client.get("mcgill.courses", "source-hash").await?,
-        None => None,
-      };
+      let db = db.clone();
 
-      if Some(&source_hash) != prev_hash.as_ref() {
-        let clone = db.clone();
-
-        if let Some(client) = client {
-          client
-            .put("mcgill.courses", "source-hash", source_hash)
-            .await?;
+      tokio::spawn(async move {
+        if let Err(error) =
+          Self::initialize(&db, options, client.as_ref()).await
+        {
+          error!("error: {error}");
         }
-
-        tokio::spawn(async move {
-          if let Err(error) = clone
-            .initialize(InitializeOptions {
-              latest_courses: self.latest_courses,
-              multithreaded: self.multithreaded,
-              skip_courses: self.skip_courses,
-              skip_reviews: self.skip_reviews,
-              source: self.source,
-            })
-            .await
-          {
-            error!("error: {error}");
-          }
-        });
-      }
+      });
     }
 
     let assets = self.asset_dir.as_ref().map(|asset_dir| Assets {
@@ -126,6 +112,28 @@ impl Server {
       app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .await?;
+
+    Ok(())
+  }
+
+  async fn initialize(
+    db: &Db,
+    options: InitializeOptions,
+    client: Option<&impl Object>,
+  ) -> Result {
+    let Some(client) = client else {
+      db.initialize(options).await?;
+      return Ok(());
+    };
+
+    let hash = options.hash()?;
+
+    if client.get("mcgill.courses", "source-hash").await?.as_ref()
+      != Some(&hash)
+    {
+      db.initialize(options).await?;
+      client.put("mcgill.courses", "source-hash", hash).await?;
+    }
 
     Ok(())
   }
@@ -463,6 +471,51 @@ mod tests {
 
   fn seed() -> PathBuf {
     PathBuf::from("crates/db/test-seeds/mini.json")
+  }
+
+  #[tokio::test]
+  async fn source_hash_is_saved_only_after_successful_seeding() {
+    struct Store(std::sync::OnceLock<Vec<u8>>);
+
+    #[async_trait]
+    impl Object for Store {
+      async fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self.0.get().cloned())
+      }
+
+      async fn put(&self, _: &str, _: &str, value: Vec<u8>) -> Result {
+        self.0.set(value).unwrap();
+        Ok(())
+      }
+    }
+
+    let TestContext { db, .. } = TestContext::new().await;
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("courses.json");
+    let options = || InitializeOptions {
+      source: source.clone(),
+      ..Default::default()
+    };
+    let store = Store(std::sync::OnceLock::new());
+
+    fs::write(&source, "[").unwrap();
+    let error = Server::initialize(&db, options(), Some(&store))
+      .await
+      .unwrap_err();
+    assert_eq!(
+      error.to_string(),
+      "json error: EOF while parsing a list at line 1 column 1"
+    );
+    assert_eq!(store.0.get(), None);
+
+    fs::write(&source, "[]").unwrap();
+    Server::initialize(&db, options(), Some(&store))
+      .await
+      .unwrap();
+    assert_eq!(store.0.get(), Some(&options().hash().unwrap()));
+    Server::initialize(&db, options(), Some(&store))
+      .await
+      .unwrap();
   }
 
   async fn mock_login(

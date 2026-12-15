@@ -4,36 +4,26 @@ pub(crate) trait Hash {
   fn hash(&self) -> Result<Vec<u8>>;
 }
 
-impl Hash for PathBuf {
+impl Hash for InitializeOptions {
   fn hash(&self) -> Result<Vec<u8>> {
     let mut hasher = Sha256::new();
+    let mut buffer = [0; 8192];
 
-    let read = |path: &PathBuf| -> Result<Vec<u8>> {
-      let mut file = File::open(path)?;
-      let mut buffer = Vec::new();
-      file.read_to_end(&mut buffer)?;
-      Ok(buffer)
-    };
+    for path in seed_paths(self)? {
+      let mut file = File::open(&path)?;
+      let mut digest = Sha256::new();
 
-    match (self.is_dir(), self.is_file()) {
-      (true, false) => {
-        for entry in WalkDir::new(self)
-          .into_iter()
-          .filter_map(|e| e.ok())
-          .filter(|e| e.file_type().is_file())
-        {
-          hasher.update(read(&entry.path().to_path_buf())?);
+      loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+          break;
         }
+        digest.update(&buffer[..count]);
       }
-      (false, true) => {
-        hasher.update(read(self)?);
-      }
-      _ => {
-        return Err(Error::Internal(anyhow!(
-          "{} is neither a file nor a directory",
-          self.display()
-        )));
-      }
+
+      hasher
+        .update(Sha256::digest(path.file_name().unwrap().as_encoded_bytes()));
+      hasher.update(digest.finalize());
     }
 
     Ok(hasher.finalize().to_vec())
@@ -42,76 +32,35 @@ impl Hash for PathBuf {
 
 #[cfg(test)]
 mod tests {
-  use {super::*, std::io::Write, tempfile::tempdir};
+  use {super::*, tempfile::tempdir};
 
   #[test]
-  fn hash_file() {
+  fn hash_selected_files() {
     let directory = tempdir().unwrap();
+    let options = InitializeOptions {
+      source: directory.path().to_path_buf(),
+      latest_courses: true,
+      skip_reviews: true,
+      ..Default::default()
+    };
 
-    let path = directory.path().join("test.txt");
+    let courses = options.source.join("courses-2026-2027.json");
+    let averages = options.source.join("course-averages.json");
 
-    let mut file = File::create(&path).unwrap();
-    writeln!(file, "Hello, world!").unwrap();
+    fs::write(&averages, "foo").unwrap();
+    fs::write(&courses, "bar").unwrap();
 
-    let hash_a = path.hash().unwrap();
-    assert!(!hash_a.is_empty());
+    let hash = options.hash().unwrap();
 
-    let hash_b = path.hash().unwrap();
-    assert!(!hash_b.is_empty());
+    fs::write(options.source.join("courses-2025-2026.json"), "baz").unwrap();
+    fs::write(options.source.join("reviews.json"), "qux").unwrap();
+    assert_eq!(options.hash().unwrap(), hash);
 
-    assert_eq!(hash_a, hash_b);
+    fs::write(&courses, "bar".repeat(4096)).unwrap();
+    let changed = options.hash().unwrap();
+    assert_ne!(changed, hash);
 
-    writeln!(file, "yeet").unwrap();
-
-    let hash_c = path.hash().unwrap();
-
-    assert!(!hash_c.is_empty());
-    assert_ne!(hash_c, hash_a);
-
-    directory.close().unwrap();
-  }
-
-  #[test]
-  fn hash_directory() {
-    let directory = tempdir().unwrap();
-
-    let path = directory.path().join("test.txt");
-
-    let mut file = File::create(path).unwrap();
-    writeln!(file, "Hello, world!").unwrap();
-
-    let hash_a = directory.path().to_path_buf().hash().unwrap();
-    assert!(!hash_a.is_empty());
-
-    let hash_b = directory.path().to_path_buf().hash().unwrap();
-    assert!(!hash_b.is_empty());
-
-    assert_eq!(hash_a, hash_b);
-
-    writeln!(file, "yeet").unwrap();
-
-    let hash_c = directory.path().to_path_buf().hash().unwrap();
-
-    assert!(!hash_c.is_empty());
-    assert_ne!(hash_c, hash_a);
-
-    directory.close().unwrap();
-  }
-
-  #[test]
-  fn hash_neither_file_nor_directory() {
-    let directory = tempdir().unwrap();
-
-    let result = directory.path().join("invalid").hash();
-
-    assert_eq!(
-      result.unwrap_err().to_string(),
-      format!(
-        "{} is neither a file nor a directory",
-        directory.path().join("invalid").display()
-      )
-    );
-
-    directory.close().unwrap();
+    fs::write(&courses, format!("{}foo", "bar".repeat(4096))).unwrap();
+    assert_ne!(options.hash().unwrap(), changed);
   }
 }
