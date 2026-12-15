@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+docker run --detach --name mcgill-ci-mongodb \
+  --publish "127.0.0.1:${MONGODB_PORT:-27017}:27017" \
+  mongo:7.0 --replSet rs0 --bind_ip_all
+
+for _ in {1..60}; do
+  if docker exec mcgill-ci-mongodb mongosh \
+    'mongodb://localhost:27017/?directConnection=true&serverSelectionTimeoutMS=1000' \
+    --quiet --eval '
+      try {
+        rs.status();
+      } catch (error) {
+        if (error.code !== 94) throw error;
+        rs.initiate({
+          _id: "rs0",
+          members: [{ _id: 0, host: "localhost:27017" }],
+        });
+      }
+      quit(db.hello().isWritablePrimary ? 0 : 1);
+    '
+  then
+    exit 0
+  fi
+  sleep 1
+done
+
+docker logs mcgill-ci-mongodb
+exit 1

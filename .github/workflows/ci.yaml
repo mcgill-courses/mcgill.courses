@@ -38,7 +38,7 @@ jobs:
           ACTIONLINT: ${{ steps.actionlint.outputs.executable }}
 
   client:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -81,23 +81,17 @@ jobs:
 
       - name: Install mongodb
         timeout-minutes: 10
-        run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+        run: ./bin/ci-mongodb
 
       - name: Install Playwright
         working-directory: client
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Test (e2e)
         run: pnpm -r run e2e
 
   coverage:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     env:
@@ -122,7 +116,6 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-          target: x86_64-unknown-linux-musl
           components: llvm-tools-preview
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
@@ -136,13 +129,7 @@ jobs:
 
       - name: Install mongodb
         timeout-minutes: 10
-        run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+        run: ./bin/ci-mongodb
 
       - name: Install grcov
         timeout-minutes: 10
@@ -157,7 +144,7 @@ jobs:
           files: coverage/*.lcov
 
   server:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     env:
@@ -181,13 +168,7 @@ jobs:
 
       - name: Install mongodb
         timeout-minutes: 10
-        run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+        run: ./bin/ci-mongodb
 
       - name: Info
         run: |
@@ -197,7 +178,8 @@ jobs:
 
       - name: Forbid
         run: |
-          brew install ripgrep
+          sudo apt-get update
+          sudo apt-get install --yes ripgrep
           ./bin/forbid
 
       - name: Unused dependencies
