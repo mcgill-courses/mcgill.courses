@@ -50,7 +50,7 @@
     "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^6.3.0",
-    "@vitest/browser-playwright": "5.1.1",
+    "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.1",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
