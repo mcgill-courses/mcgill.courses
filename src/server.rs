@@ -50,21 +50,20 @@ impl Server {
         source: self.source,
       })?;
 
-      let client = if env::var("ENV").is_ok_and(|env| env == "production") {
-        Some(S3Client::new(
-          &aws_config::defaults(BehaviorVersion::latest())
+      tokio::spawn(async move {
+        let result = if env::var("ENV").is_ok_and(|env| env == "production") {
+          let config = aws_config::defaults(BehaviorVersion::latest())
             .region(Region::new("us-east-1"))
             .load()
-            .await,
-        ))
-      } else {
-        None
-      };
+            .await;
 
-      tokio::spawn(async move {
-        if let Err(error) =
-          Self::initialize(&initializer, client.as_ref()).await
-        {
+          Self::initialize_if_changed(&initializer, &S3Client::new(&config))
+            .await
+        } else {
+          initializer.run().await.map_err(Error::from)
+        };
+
+        if let Err(error) = result {
           error!("error: {error}");
         }
       });
@@ -114,14 +113,10 @@ impl Server {
     Ok(())
   }
 
-  async fn initialize(
+  async fn initialize_if_changed(
     initializer: &Initializer,
-    client: Option<&impl Object>,
+    client: &impl Object,
   ) -> Result {
-    let Some(client) = client else {
-      return initializer.run().await.map_err(Error::from);
-    };
-
     let hash = source_hash(initializer.paths())?;
 
     let previous = client.get("mcgill.courses", "source-hash").await?;
@@ -528,10 +523,13 @@ mod tests {
 
     let directory = tempdir().unwrap();
 
-    let source = directory.path().join("courses.json");
+    let source = directory.path().join("foo");
 
-    fs::write(&source, "[").unwrap();
-    fs::write(directory.path().join("reviews.json"), "foo").unwrap();
+    let course = serde_json::to_string(&Course::default()).unwrap();
+    let reviews = serde_json::to_vec(&[Review::default()]).unwrap();
+
+    fs::write(&source, format!("[{course},\n]")).unwrap();
+    fs::write(directory.path().join("bar"), reviews).unwrap();
 
     let initializer = db
       .initializer(InitializeOptions {
@@ -543,18 +541,18 @@ mod tests {
 
     let store = Store(OnceLock::new());
 
-    let initialize = || Server::initialize(&initializer, Some(&store));
+    let initialize = || Server::initialize_if_changed(&initializer, &store);
 
     let error = initialize().await.unwrap_err();
 
     assert_eq!(
       error.to_string(),
-      "json error: EOF while parsing a list at line 1 column 1"
+      "json error: trailing comma at line 2 column 1"
     );
 
     assert_eq!(store.0.get(), None);
 
-    fs::write(&source, "[]").unwrap();
+    fs::write(&source, format!("[{course}]")).unwrap();
 
     initialize().await.unwrap();
 
