@@ -65,7 +65,7 @@ url = "2.5.9"
 utoipa = { workspace = true }
 utoipa-scalar = { version = "0.4.0", features = ["axum"] }
 uuid = { version = "1.29", features = ["v4"] }
-walkdir = "2.5.1"
+walkdir = "3.0.0"
 
 [dev-dependencies]
 hyper = { version = "1.13.0", features = ["server"] }
