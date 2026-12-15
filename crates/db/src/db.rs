@@ -1320,6 +1320,7 @@ mod tests {
     fs::write(&source, get_content("before_update.json")).unwrap();
 
     db.initialize(InitializeOptions {
+      multithreaded: true,
       source,
       ..Default::default()
     })

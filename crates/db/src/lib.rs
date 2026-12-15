@@ -17,7 +17,10 @@ use {
   },
   serde::{Serialize, de::DeserializeOwned},
   std::{
-    collections::HashSet, env, fs, num::TryFromIntError, path::PathBuf,
+    collections::HashSet,
+    env, fs,
+    num::TryFromIntError,
+    path::{Path, PathBuf},
     sync::LazyLock,
   },
   tokio::task::JoinError,
@@ -42,4 +45,4 @@ mod seed;
 mod str_ext;
 mod utils;
 
-pub use crate::{db::Db, error::Error};
+pub use crate::{db::Db, error::Error, seed::seed_paths};
