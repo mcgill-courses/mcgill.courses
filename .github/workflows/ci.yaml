@@ -79,9 +79,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
 
-      - name: Install mongodb
+      - &mongodb
+        name: Start MongoDB
         timeout-minutes: 10
-        run: ./bin/ci-mongodb
+        run:
+          docker compose --file .github/compose.yaml up --wait --wait-timeout 60
 
       - name: Install Playwright
         working-directory: client
@@ -127,9 +129,7 @@ jobs:
           pnpm --version
           rustup --version
 
-      - name: Install mongodb
-        timeout-minutes: 10
-        run: ./bin/ci-mongodb
+      - *mongodb
 
       - name: Install grcov
         timeout-minutes: 10
@@ -166,9 +166,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
 
-      - name: Install mongodb
-        timeout-minutes: 10
-        run: ./bin/ci-mongodb
+      - *mongodb
 
       - name: Info
         run: |
