@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+env:
+  MONGODB_VERSION: 7.0.50
+  MONGOSH_VERSION: 2.14.4
+
 defaults:
   run:
     shell: bash
@@ -79,12 +83,19 @@ jobs:
 
       - name: Install mongodb
         run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+          if [ "$RUNNER_ARCH" = "ARM64" ]; then
+            arch=arm64
+          else
+            arch=x86_64
+          fi
+          mkdir -p /tmp/mongodb /tmp/mongosh /tmp/mongodb-data
+          curl -fsSL "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" | tar -xzf - -C /tmp/mongodb --strip-components=1
+          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-darwin-$arch.zip" -o /tmp/mongosh.zip
+          unzip -q /tmp/mongosh.zip -d /tmp/mongosh
+          echo "/tmp/mongodb/bin" >> "$GITHUB_PATH"
+          echo "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin" >> "$GITHUB_PATH"
+          /tmp/mongodb/bin/mongod --dbpath /tmp/mongodb-data --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log
+          "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin/mongosh" --quiet --eval 'rs.initiate()'
 
       - name: Install Playwright
         working-directory: client
@@ -132,12 +143,19 @@ jobs:
 
       - name: Install mongodb
         run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+          if [ "$RUNNER_ARCH" = "ARM64" ]; then
+            arch=arm64
+          else
+            arch=x86_64
+          fi
+          mkdir -p /tmp/mongodb /tmp/mongosh /tmp/mongodb-data
+          curl -fsSL "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" | tar -xzf - -C /tmp/mongodb --strip-components=1
+          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-darwin-$arch.zip" -o /tmp/mongosh.zip
+          unzip -q /tmp/mongosh.zip -d /tmp/mongosh
+          echo "/tmp/mongodb/bin" >> "$GITHUB_PATH"
+          echo "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin" >> "$GITHUB_PATH"
+          /tmp/mongodb/bin/mongod --dbpath /tmp/mongodb-data --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log
+          "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin/mongosh" --quiet --eval 'rs.initiate()'
 
       - name: Install grcov
         run: cargo install grcov
@@ -174,12 +192,19 @@ jobs:
 
       - name: Install mongodb
         run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+          if [ "$RUNNER_ARCH" = "ARM64" ]; then
+            arch=arm64
+          else
+            arch=x86_64
+          fi
+          mkdir -p /tmp/mongodb /tmp/mongosh /tmp/mongodb-data
+          curl -fsSL "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" | tar -xzf - -C /tmp/mongodb --strip-components=1
+          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-darwin-$arch.zip" -o /tmp/mongosh.zip
+          unzip -q /tmp/mongosh.zip -d /tmp/mongosh
+          echo "/tmp/mongodb/bin" >> "$GITHUB_PATH"
+          echo "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin" >> "$GITHUB_PATH"
+          /tmp/mongodb/bin/mongod --dbpath /tmp/mongodb-data --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log
+          "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin/mongosh" --quiet --eval 'rs.initiate()'
 
       - name: Info
         run: |
