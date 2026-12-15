@@ -14,6 +14,7 @@ permissions:
 env:
   MONGODB_VERSION: 7.0.50
   MONGOSH_VERSION: 2.14.4
+  RIPGREP_VERSION: 16.0.0
 
 defaults:
   run:
@@ -226,7 +227,14 @@ jobs:
 
       - name: Forbid
         run: |
-          brew install ripgrep
+          if [ "$(uname -m)" = "arm64" ]; then
+            ripgrep_arch=aarch64
+          else
+            ripgrep_arch=x86_64
+          fi
+          mkdir -p /tmp/ripgrep
+          curl -fsSL --max-time 120 "https://github.com/BurntSushi/ripgrep/releases/download/$RIPGREP_VERSION/ripgrep-$RIPGREP_VERSION-$ripgrep_arch-apple-darwin.tar.gz" | tar -xzf - -C /tmp/ripgrep --strip-components=1
+          export PATH="/tmp/ripgrep:$PATH"
           ./bin/forbid
 
       - name: Unused dependencies
