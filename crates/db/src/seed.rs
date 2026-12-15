@@ -45,36 +45,53 @@ impl Seed {
   }
 
   fn from_path(path: PathBuf) -> Result<Option<Self>> {
-    let name = path.file_name().and_then(|name| name.to_str());
+    let mut reader = BufReader::new(File::open(&path)?);
 
-    let seed = match name {
-      Some("course-averages.json") => Self::CourseAverages(path),
-      Some("reviews.json") => Self::Reviews(path),
-      Some("courses.json") => Self::Courses(path),
-      Some(name) if name.starts_with("courses-") && name.ends_with(".json") => {
-        Self::Courses(path)
-      }
-      _ => {
-        let content = fs::read_to_string(&path)?;
+    if Self::peek_non_whitespace(&mut reader)? != Some(b'[') {
+      warn!(
+        "Unknown seed type encountered from {}, continuing...",
+        path.display()
+      );
 
-        if serde_json::from_str::<Vec<CourseAverage>>(&content).is_ok() {
-          Self::CourseAverages(path)
-        } else if serde_json::from_str::<Vec<Course>>(&content).is_ok() {
-          Self::Courses(path)
-        } else if serde_json::from_str::<Vec<Review>>(&content).is_ok() {
-          Self::Reviews(path)
-        } else {
-          warn!(
-            "Unknown seed type encountered from {}, continuing...",
-            path.display()
-          );
+      return Ok(None);
+    }
 
-          return Ok(None);
-        }
-      }
+    reader.consume(1);
+
+    if Self::peek_non_whitespace(&mut reader)? == Some(b']') {
+      return Ok(None);
+    }
+
+    let first = Value::deserialize(&mut Deserializer::from_reader(reader))?;
+
+    let seed = if CourseAverage::deserialize(&first).is_ok() {
+      Self::CourseAverages(path)
+    } else if Course::deserialize(&first).is_ok() {
+      Self::Courses(path)
+    } else if Review::deserialize(&first).is_ok() {
+      Self::Reviews(path)
+    } else {
+      warn!(
+        "Unknown seed type encountered from {}, continuing...",
+        path.display()
+      );
+
+      return Ok(None);
     };
 
     Ok(Some(seed))
+  }
+
+  fn peek_non_whitespace(reader: &mut impl BufRead) -> Result<Option<u8>> {
+    while let Some(&byte) = reader.fill_buf()?.first() {
+      if !byte.is_ascii_whitespace() {
+        return Ok(Some(byte));
+      }
+
+      reader.consume(1);
+    }
+
+    Ok(None)
   }
 }
 
@@ -83,34 +100,25 @@ mod tests {
   use super::*;
 
   #[test]
-  fn custom_seed_filename() {
-    let directory = TempDir::new().unwrap();
-
-    let path = directory.path().join("foo");
-
-    fs::write(&path, serde_json::to_vec(&[Course::default()]).unwrap())
-      .unwrap();
-
-    assert_eq!(
-      Seed::from_path(path.clone()).unwrap(),
-      Some(Seed::Courses(path))
-    );
-  }
-
-  #[test]
   fn select_seeds() {
     let directory = TempDir::new().unwrap();
 
     let source = directory.path();
 
-    let averages = source.join("course-averages.json");
-    let old = source.join("courses-2025-2026.json");
-    let new = source.join("courses-2026-2027.json");
-    let reviews = source.join("reviews.json");
+    let averages = source.join("foo");
+    let old = source.join("bar");
+    let new = source.join("baz");
+    let reviews = source.join("qux");
 
-    for path in [&new, &old, &reviews, &averages] {
-      fs::write(path, [0xff]).unwrap();
-    }
+    let average = serde_json::to_string(&CourseAverage::default()).unwrap();
+    let course = serde_json::to_string(&Course::default()).unwrap();
+    let review = serde_json::to_string(&Review::default()).unwrap();
+
+    fs::write(&averages, format!("[{average}]")).unwrap();
+    fs::write(&old, format!("[{course}]")).unwrap();
+    fs::write(&new, format!("  [ {course},")).unwrap();
+    fs::write(&reviews, format!("[{review}]")).unwrap();
+    fs::write(source.join("quux"), "[ ]").unwrap();
 
     let options = InitializeOptions {
       source: source.to_path_buf(),
