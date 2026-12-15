@@ -83,19 +83,16 @@ jobs:
 
       - name: Install mongodb
         run: |
-          if [ "$RUNNER_ARCH" = "ARM64" ]; then
-            arch=arm64
-          else
-            arch=x86_64
-          fi
+          arch=$(uname -m)
           mkdir -p /tmp/mongodb /tmp/mongosh /tmp/mongodb-data
-          curl -fsSL "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" | tar -xzf - -C /tmp/mongodb --strip-components=1
-          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-darwin-$arch.zip" -o /tmp/mongosh.zip
-          unzip -q /tmp/mongosh.zip -d /tmp/mongosh
+          echo "Downloading MongoDB $MONGODB_VERSION for $arch"
+          curl -fsSL --retry 3 "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" -o /tmp/mongodb.tgz
+          tar -xzf /tmp/mongodb.tgz -C /tmp/mongodb --strip-components=1
           echo "/tmp/mongodb/bin" >> "$GITHUB_PATH"
-          echo "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin" >> "$GITHUB_PATH"
+          npm install --prefix /tmp/mongosh "mongosh@$MONGOSH_VERSION"
+          echo "/tmp/mongosh/node_modules/.bin" >> "$GITHUB_PATH"
           /tmp/mongodb/bin/mongod --dbpath /tmp/mongodb-data --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log
-          "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin/mongosh" --quiet --eval 'rs.initiate()'
+          /tmp/mongosh/node_modules/.bin/mongosh --quiet --eval 'rs.initiate()'
 
       - name: Install Playwright
         working-directory: client
@@ -143,19 +140,16 @@ jobs:
 
       - name: Install mongodb
         run: |
-          if [ "$RUNNER_ARCH" = "ARM64" ]; then
-            arch=arm64
-          else
-            arch=x86_64
-          fi
+          arch=$(uname -m)
           mkdir -p /tmp/mongodb /tmp/mongosh /tmp/mongodb-data
-          curl -fsSL "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" | tar -xzf - -C /tmp/mongodb --strip-components=1
-          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-darwin-$arch.zip" -o /tmp/mongosh.zip
-          unzip -q /tmp/mongosh.zip -d /tmp/mongosh
+          echo "Downloading MongoDB $MONGODB_VERSION for $arch"
+          curl -fsSL --retry 3 "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" -o /tmp/mongodb.tgz
+          tar -xzf /tmp/mongodb.tgz -C /tmp/mongodb --strip-components=1
           echo "/tmp/mongodb/bin" >> "$GITHUB_PATH"
-          echo "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin" >> "$GITHUB_PATH"
+          npm install --prefix /tmp/mongosh "mongosh@$MONGOSH_VERSION"
+          echo "/tmp/mongosh/node_modules/.bin" >> "$GITHUB_PATH"
           /tmp/mongodb/bin/mongod --dbpath /tmp/mongodb-data --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log
-          "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin/mongosh" --quiet --eval 'rs.initiate()'
+          /tmp/mongosh/node_modules/.bin/mongosh --quiet --eval 'rs.initiate()'
 
       - name: Install grcov
         run: cargo install grcov
@@ -192,19 +186,16 @@ jobs:
 
       - name: Install mongodb
         run: |
-          if [ "$RUNNER_ARCH" = "ARM64" ]; then
-            arch=arm64
-          else
-            arch=x86_64
-          fi
+          arch=$(uname -m)
           mkdir -p /tmp/mongodb /tmp/mongosh /tmp/mongodb-data
-          curl -fsSL "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" | tar -xzf - -C /tmp/mongodb --strip-components=1
-          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-darwin-$arch.zip" -o /tmp/mongosh.zip
-          unzip -q /tmp/mongosh.zip -d /tmp/mongosh
+          echo "Downloading MongoDB $MONGODB_VERSION for $arch"
+          curl -fsSL --retry 3 "https://fastdl.mongodb.org/osx/mongodb-macos-$arch-$MONGODB_VERSION.tgz" -o /tmp/mongodb.tgz
+          tar -xzf /tmp/mongodb.tgz -C /tmp/mongodb --strip-components=1
           echo "/tmp/mongodb/bin" >> "$GITHUB_PATH"
-          echo "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin" >> "$GITHUB_PATH"
+          npm install --prefix /tmp/mongosh "mongosh@$MONGOSH_VERSION"
+          echo "/tmp/mongosh/node_modules/.bin" >> "$GITHUB_PATH"
           /tmp/mongodb/bin/mongod --dbpath /tmp/mongodb-data --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongod.log
-          "/tmp/mongosh/mongosh-$MONGOSH_VERSION-darwin-$arch/bin/mongosh" --quiet --eval 'rs.initiate()'
+          /tmp/mongosh/node_modules/.bin/mongosh --quiet --eval 'rs.initiate()'
 
       - name: Info
         run: |
