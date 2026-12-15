@@ -37,7 +37,7 @@ jobs:
           ACTIONLINT: ${{ steps.actionlint.outputs.executable }}
 
   client:
-    runs-on: macos-26-intel
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -94,7 +94,7 @@ jobs:
         run: pnpm -r run e2e
 
   coverage:
-    runs-on: macos-26-intel
+    runs-on: macos-26
 
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -151,7 +151,7 @@ jobs:
           files: coverage/*.lcov
 
   server:
-    runs-on: macos-26-intel
+    runs-on: macos-26
 
     env:
       RUSTFLAGS: --deny warnings
