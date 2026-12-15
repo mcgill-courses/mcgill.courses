@@ -18,6 +18,7 @@ defaults:
 jobs:
   check-workflow:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -37,7 +38,8 @@ jobs:
           ACTIONLINT: ${{ steps.actionlint.outputs.executable }}
 
   client:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -77,24 +79,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
 
-      - name: Install mongodb
-        run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+      - &mongodb
+        name: Start MongoDB
+        timeout-minutes: 10
+        run:
+          docker compose --file .github/compose.yaml up --wait --wait-timeout 60
 
       - name: Install Playwright
         working-directory: client
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Test (e2e)
         run: pnpm -r run e2e
 
   coverage:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
 
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -118,7 +118,6 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-          target: x86_64-unknown-linux-musl
           components: llvm-tools-preview
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
@@ -130,16 +129,10 @@ jobs:
           pnpm --version
           rustup --version
 
-      - name: Install mongodb
-        run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+      - *mongodb
 
       - name: Install grcov
+        timeout-minutes: 10
         run: cargo install grcov
 
       - name: Run coverage script
@@ -151,7 +144,8 @@ jobs:
           files: coverage/*.lcov
 
   server:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     env:
       RUSTFLAGS: --deny warnings
@@ -172,14 +166,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
 
-      - name: Install mongodb
-        run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb-community@7.0
-          echo -e 'replication:\n  replSetName: rs0' >> "$(brew --prefix)/etc/mongod.conf"
-          brew services start mongodb-community@7.0
-          mongosh --eval 'rs.initiate()'
+      - *mongodb
 
       - name: Info
         run: |
@@ -189,7 +176,8 @@ jobs:
 
       - name: Forbid
         run: |
-          brew install ripgrep
+          sudo apt-get update
+          sudo apt-get install --yes ripgrep
           ./bin/forbid
 
       - name: Unused dependencies
@@ -212,6 +200,7 @@ jobs:
 
   zizmor:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     permissions:
       actions: read
