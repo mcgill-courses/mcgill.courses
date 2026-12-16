@@ -31,6 +31,7 @@ import { NotFound } from './not-found';
 
 export const Instructor = () => {
   const { name = '' } = useParams<{ name: string }>();
+
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['instructor', name],
     queryFn: ({ signal }) => api.getInstructor(name, signal),
@@ -40,6 +41,7 @@ export const Instructor = () => {
 
   if (!name) return <NotFound />;
   if (isPending) return <Loading />;
+
   if (isError && !data) {
     return (
       <Layout>
@@ -50,6 +52,7 @@ export const Instructor = () => {
       </Layout>
     );
   }
+
   if (!data?.instructor) return <NotFound />;
 
   return (
@@ -75,14 +78,17 @@ const InstructorDetails = ({
 }: InstructorDetailsProps) => {
   const user = useAuth();
   const currentTerm = getCurrentTerm();
+
   const [activeTab, setActiveTab] = useState(currentTerm);
   const [showAllReviews, setShowAllReviews] = useState(false);
+
   const orderedReviews = user
     ? [
         ...reviews.filter((review) => review.userId === user.id),
         ...reviews.filter((review) => review.userId !== user.id),
       ]
     : reviews;
+
   const reviewCount = reviews.length;
   const reviewLabel = reviewCount === 1 ? 'review' : 'reviews';
 

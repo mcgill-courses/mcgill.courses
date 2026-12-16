@@ -66,12 +66,14 @@ it('links to every review by the same user across courses', async () => {
 it('switches course term tabs and clears the previous instructor when navigating', async () => {
   const currentTerm = getCurrentTerm();
   const otherTerm = getCurrentTerms().find((term) => term !== currentTerm)!;
+
   const courses = [currentTerm, otherTerm].map((term, index) => ({
     _id: ['COMP202', 'COMP303'][index],
     instructors: [{ name: 'foo', term }],
   }));
 
   const next = Promise.withResolvers<Response>();
+
   vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(
       Response.json({ instructor: { name: 'foo' }, reviews: [], courses })
@@ -89,9 +91,11 @@ it('switches course term tabs and clears the previous instructor when navigating
   expect(screen.queryByText('COMP202')).not.toBeInTheDocument();
 
   await act(() => router.navigate('/instructor/bar'));
+
   expect(screen.queryByText('COMP303')).not.toBeInTheDocument();
 
   next.resolve(Response.json({ instructor: null, courses: [], reviews: [] }));
+
   expect(
     await screen.findByRole('heading', { name: '404' })
   ).toBeInTheDocument();
@@ -109,7 +113,9 @@ it('allows retrying failed instructor requests', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Failed to fetch instructor'
   );
+
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
   expect(
     await screen.findByRole('heading', { name: 'foo' })
   ).toBeInTheDocument();
