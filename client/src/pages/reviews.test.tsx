@@ -43,6 +43,7 @@ afterEach(() => {
 
 it('retries the first page and handles an empty feed', async () => {
   const user = userEvent.setup();
+
   vi.mocked(api.getReviews)
     .mockRejectedValueOnce(new Error('foo'))
     .mockResolvedValueOnce({ reviews: [], uniqueUserCount: 0 });
@@ -50,6 +51,7 @@ it('retries the first page and handles an empty feed', async () => {
   renderReviews();
 
   await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
   expect(await screen.findByText('No reviews yet.')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
@@ -61,15 +63,18 @@ it('keeps loaded reviews and the first page count when retrying the next page', 
       constructor(
         private callback: (entries: { isIntersecting: boolean }[]) => void
       ) {}
+
       observe() {
         this.callback([{ isIntersecting: true }]);
       }
+
       disconnect() {}
     }
   );
 
   const user = userEvent.setup();
   const reviews = Array.from({ length: 20 }, (_, i) => review(i));
+
   vi.mocked(api.getReviews)
     .mockResolvedValueOnce({ reviews, uniqueUserCount: 1234 })
     .mockRejectedValueOnce(new Error('foo'))
@@ -78,22 +83,28 @@ it('keeps loaded reviews and the first page count when retrying the next page', 
   renderReviews();
 
   const retry = await screen.findByRole('button', { name: 'Try again' });
+
   expect(screen.getByText('foo 0')).toBeInTheDocument();
+
   await user.click(retry);
 
   expect(
     await screen.findByText('No more reviews to show')
   ).toBeInTheDocument();
+
   expect(
     screen.getAllByText(/^foo \d+$/).map((node) => node.textContent)
   ).toEqual([...reviews, review(20)].map(({ content }) => content));
+
   expect(
     screen.getByText(/1,234 verified McGill students/)
   ).toBeInTheDocument();
+
   expect(screen.getAllByRole('link', { name: 'COMP 202' })[0]).toHaveAttribute(
     'href',
     '/course/comp-202'
   );
+
   expect(
     vi.mocked(api.getReviews).mock.calls.map(([params]) => params)
   ).toEqual([

@@ -35,6 +35,7 @@ export const Reviews = () => {
 
   const reviews = query.data?.pages.flatMap((page) => page.reviews) ?? [];
   const uniqueUserCount = query.data?.pages[0].uniqueUserCount;
+
   const { sentinelRef } = useInfiniteScroll({
     dataLength: reviews.length,
     hasMore: query.hasNextPage && !query.isFetching && !query.isError,
@@ -85,6 +86,7 @@ export const Reviews = () => {
             </p>
           )}
         </div>
+
         <div className='flex w-full max-w-xl flex-col lg:max-w-4xl'>
           {reviews.map((review) => (
             <div
@@ -111,9 +113,11 @@ export const Reviews = () => {
               </div>
             </div>
           ))}
+
           <div ref={sentinelRef} className='h-px' />
           <div className='mt-4 text-center text-gray-500 dark:text-gray-400'>
             {query.isFetchingNextPage && <Spinner />}
+
             {query.isError && !query.isFetching && (
               <QueryError
                 message='Failed to fetch reviews.'
@@ -124,6 +128,7 @@ export const Reviews = () => {
                 }
               />
             )}
+
             {!query.isError && !query.hasNextPage && (
               <p>
                 {reviews.length ? 'No more reviews to show' : 'No reviews yet.'}
