@@ -31,6 +31,7 @@ it.each([
     const { container } = renderViewer();
 
     expect(container).toBeEmptyDOMElement();
+
     expect(await screen.findByText(label)).toBeInTheDocument();
   }
 );
@@ -39,11 +40,13 @@ it('renders as a guest when fetching the user fails', async () => {
   const fetch = vi
     .spyOn(globalThis, 'fetch')
     .mockRejectedValue(new Error('foo'));
+
   vi.spyOn(toast, 'error').mockReturnValue('bar');
 
   renderViewer();
 
   expect(await screen.findByText('guest')).toBeInTheDocument();
+
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(toast.error).toHaveBeenCalledWith('Failed to fetch user');
 });
