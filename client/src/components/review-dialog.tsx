@@ -36,6 +36,7 @@ export const ReviewDialog = ({
 
   const handleClose = () => {
     if (pending) return;
+
     onClose();
     toast.success('Review draft saved');
   };

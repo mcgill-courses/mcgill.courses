@@ -134,6 +134,7 @@ it('retries failed requests and shows missing courses as 404', async () => {
 
 it('retains a failed review draft and refreshes the course after retrying', async () => {
   const user = userEvent.setup();
+
   vi.spyOn(auth, 'useAuth').mockReturnValue({ id: 'foo', mail: 'foo@bar.ca' });
   const course = vi
     .spyOn(api, 'getCourseById')
@@ -144,6 +145,7 @@ it('retains a failed review draft and refreshes the course after retrying', asyn
     referrer: 'foo',
     interactions: [],
   });
+
   const error = vi.spyOn(toast, 'error');
   vi.stubGlobal(
     'fetch',
@@ -152,6 +154,7 @@ it('retains a failed review draft and refreshes the course after retrying', asyn
       .mockResolvedValueOnce(new Response(null, { status: 500 }))
       .mockResolvedValueOnce(new Response())
   );
+
   const draft = JSON.stringify({
     content: 'foo',
     rating: 4,
@@ -159,24 +162,30 @@ it('retains a failed review draft and refreshes the course after retrying', asyn
     instructors: ['Other'],
   });
   localStorage.setItem('COMP202', draft);
+
   renderCourse();
 
   await user.click(
     (await screen.findAllByRole('button', { name: 'Leave a review' }))[0]
   );
+
   const submit = await screen.findByRole('button', { name: 'Submit' });
   await user.click(submit);
+
   await waitFor(() =>
     expect(error).toHaveBeenCalledWith('Failed to add review')
   );
+
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(localStorage.getItem('COMP202')).toBe(draft);
   expect(course).toHaveBeenCalledTimes(1);
 
   await user.click(submit);
+
   await waitFor(() =>
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   );
+
   expect(localStorage.getItem('COMP202')).toBeNull();
   expect(course).toHaveBeenCalledTimes(2);
 });

@@ -19,10 +19,11 @@ export const DeleteButton = ({
   className,
 }: DeleteButtonProps) => {
   const [open, setOpen] = useState(false);
-
   const [pending, setPending] = useState(false);
+
   const onDeleteClick = async () => {
     setPending(true);
+
     try {
       if ((await onConfirm()) !== false) setOpen(false);
     } finally {

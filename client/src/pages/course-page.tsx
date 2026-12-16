@@ -124,7 +124,9 @@ const CourseDetails = ({
   const changeReview = useMutation({
     mutationFn: (change: ReviewChange) => {
       if (change.action === 'delete') return api.deleteReview(course._id);
+
       const body = { ...change.values, course_id: course._id };
+
       return change.action === 'edit'
         ? api.updateReview(body)
         : api.addReview(body);
@@ -132,6 +134,7 @@ const CourseDetails = ({
     onSuccess: (_, { action }) => {
       setDialogOpen(false);
       localStorage.removeItem(course._id);
+
       const verb = { add: 'added', edit: 'edited', delete: 'deleted' }[action];
       toast.success(`Review ${verb} successfully`);
 
