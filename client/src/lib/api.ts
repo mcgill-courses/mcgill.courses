@@ -15,137 +15,90 @@ import type { SearchResults } from './search-index';
 
 const prefix = '/api';
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Params = Record<string, string | number | boolean | undefined>;
 
-interface Params {
-  [key: string]: string | number | boolean | undefined;
-}
+const buildQuery = (path: string, params: Params) => {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  return query.size ? `${path}?${query}` : path;
+};
 
-const client = {
-  buildQuery(baseURL: string, params?: Params): string {
-    let query = baseURL;
+const checked = (response: Response, endpoint: string) => {
+  if (!response.ok) {
+    throw new Error(
+      `request to ${endpoint} failed with status ${response.status}`
+    );
+  }
+  return response;
+};
 
-    if (params) {
-      const keys = Object.keys(params);
+const get = async <T>(endpoint: string, signal?: AbortSignal): Promise<T> =>
+  checked(await fetch(prefix + endpoint, { signal }), endpoint).json();
 
-      query += `?${keys
-        .filter((key) => params[key] !== undefined)
-        .map((key) => `${key}=${params[key]}`)
-        .join('&')}`;
-    }
-
-    return query;
-  },
-
-  async get(endpoint: string, init?: RequestInit): Promise<Response> {
-    return fetch(prefix + endpoint, init);
-  },
-
-  async post(endpoint: string, init?: RequestInit): Promise<Response> {
-    return fetch(prefix + endpoint, {
-      method: 'POST',
-      ...init,
-    });
-  },
-
-  async put(endpoint: string, init?: RequestInit): Promise<Response> {
-    return fetch(prefix + endpoint, {
-      method: 'PUT',
-      ...init,
-    });
-  },
-
-  async delete(endpoint: string, init?: RequestInit): Promise<Response> {
-    return fetch(prefix + endpoint, {
-      method: 'DELETE',
-      ...init,
-    });
-  },
-
-  async deserialize<T>(
-    method: Method,
-    endpoint: string,
-    init?: RequestInit
-  ): Promise<T> {
-    const run = async (
-      fn: (endpoint: string, init?: RequestInit) => Promise<Response>
-    ): Promise<T> => {
-      const response = await fn(endpoint, init);
-
-      if (!response.ok) {
-        throw new Error(
-          `request to ${endpoint} failed with status ${response.status}`
-        );
-      }
-
-      return (await response.json()) as T;
-    };
-
-    switch (method) {
-      case 'GET':
-        return run(this.get);
-      case 'POST':
-        return run(this.post);
-      case 'PUT':
-        return run(this.put);
-      case 'DELETE':
-        return run(this.delete);
-    }
-  },
+const write = async (
+  method: 'POST' | 'PUT' | 'DELETE',
+  endpoint: string,
+  body: unknown
+) => {
+  const response = await fetch(prefix + endpoint, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return checked(response, endpoint);
 };
 
 export const api = {
-  async getCourseAverages(courseId?: string): Promise<CourseAverage[]> {
-    return client.deserialize<CourseAverage[]>(
-      'GET',
-      client.buildQuery('/course-averages', {
+  async getCourseAverages(
+    courseId?: string,
+    signal?: AbortSignal
+  ): Promise<CourseAverage[]> {
+    return get<CourseAverage[]>(
+      buildQuery('/course-averages', {
         course_id: courseId,
-      })
+      }),
+      signal
     );
   },
 
-  async getSubscription(courseId: string): Promise<Subscription | null> {
-    return client.deserialize<Subscription | null>(
-      'GET',
+  async getSubscription(
+    courseId: string,
+    signal?: AbortSignal
+  ): Promise<Subscription | null> {
+    return get<Subscription | null>(
       `/subscriptions/${encodeURIComponent(courseId)}`,
-      {
-        headers: { 'Content-Type': 'application/json' },
-      }
+      signal
     );
   },
 
-  async getSubscriptions(): Promise<Subscription[]> {
-    return client.deserialize<Subscription[]>('GET', '/subscriptions', {
-      headers: { 'Content-Type': 'application/json' },
-    });
+  async getSubscriptions(signal?: AbortSignal): Promise<Subscription[]> {
+    return get<Subscription[]>('/subscriptions', signal);
   },
 
   async addSubscription(courseId: string): Promise<Response> {
-    return client.post('/subscriptions', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ course_id: courseId }),
-    });
+    return write('POST', '/subscriptions', { course_id: courseId });
   },
 
   async removeSubscription(courseId: string): Promise<Response> {
-    return client.delete('/subscriptions', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ course_id: courseId }),
-    });
+    return write('DELETE', '/subscriptions', { course_id: courseId });
   },
 
-  async getReviews(params?: {
-    courseId?: string;
-    instructorName?: string;
-    limit?: number;
-    offset?: number;
-    sorted?: boolean;
-    userId?: string;
-    withUserCount?: boolean;
-  }): Promise<GetReviewsPayload> {
-    return client.deserialize<GetReviewsPayload>(
-      'GET',
-      client.buildQuery('/reviews', {
+  async getReviews(
+    params?: {
+      courseId?: string;
+      instructorName?: string;
+      limit?: number;
+      offset?: number;
+      sorted?: boolean;
+      userId?: string;
+      withUserCount?: boolean;
+    },
+    signal?: AbortSignal
+  ): Promise<GetReviewsPayload> {
+    return get<GetReviewsPayload>(
+      buildQuery('/reviews', {
         course_id: params?.courseId,
         instructor_name: params?.instructorName,
         limit: params?.limit,
@@ -153,30 +106,34 @@ export const api = {
         sorted: params?.sorted,
         user_id: params?.userId,
         with_user_count: params?.withUserCount,
-      })
+      }),
+      signal
     );
   },
 
-  async getLikedReviews(): Promise<GetReviewsPayload> {
-    return client.deserialize<GetReviewsPayload>('GET', '/reviews/liked');
+  async getLikedReviews(signal?: AbortSignal): Promise<GetReviewsPayload> {
+    return get<GetReviewsPayload>('/reviews/liked', signal);
   },
 
   async addReview(values: AddOrUpdateReviewBody): Promise<Response> {
-    return client.post(`/reviews`, {
+    return fetch(prefix + '/reviews', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
     });
   },
 
   async updateReview(values: AddOrUpdateReviewBody): Promise<Response> {
-    return client.put(`/reviews`, {
+    return fetch(prefix + '/reviews', {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
     });
   },
 
   async deleteReview(courseId: string): Promise<Response> {
-    return client.delete('/reviews', {
+    return fetch(prefix + '/reviews', {
+      method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ course_id: courseId }),
     });
@@ -184,20 +141,22 @@ export const api = {
 
   async getInteractions(
     courseId: string,
-    userId: string
+    userId: string,
+    signal?: AbortSignal
   ): Promise<GetInteractionKindPayload> {
-    return client.deserialize<GetInteractionKindPayload>(
-      'GET',
-      `/interactions?course_id=${courseId}&user_id=${userId}`
+    return get<GetInteractionKindPayload>(
+      buildQuery('/interactions', { course_id: courseId, user_id: userId }),
+      signal
     );
   },
 
   async getUserInteractionsForCourse(
-    courseId: string
+    courseId: string,
+    signal?: AbortSignal
   ): Promise<GetUserInteractionForCoursePayload> {
-    return client.deserialize<GetUserInteractionForCoursePayload>(
-      'GET',
-      `/interactions/${courseId}`
+    return get<GetUserInteractionForCoursePayload>(
+      `/interactions/${courseId}`,
+      signal
     );
   },
 
@@ -206,28 +165,22 @@ export const api = {
     courseId: string,
     userId: string
   ): Promise<Response> {
-    return client.post('/interactions', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        kind,
-        course_id: courseId,
-        user_id: userId,
-      }),
+    return write('POST', '/interactions', {
+      kind,
+      course_id: courseId,
+      user_id: userId,
     });
   },
 
   async removeInteraction(courseId: string, userId: string): Promise<Response> {
-    return client.delete('/interactions', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        course_id: courseId,
-        user_id: userId,
-      }),
+    return write('DELETE', '/interactions', {
+      course_id: courseId,
+      user_id: userId,
     });
   },
 
-  async getNotifications(): Promise<Notification[]> {
-    return client.deserialize<Notification[]>('GET', '/notifications');
+  async getNotifications(signal?: AbortSignal): Promise<Notification[]> {
+    return get<Notification[]>('/notifications', signal);
   },
 
   async updateNotification(
@@ -235,13 +188,10 @@ export const api = {
     creatorId: string,
     seen: boolean
   ): Promise<Response> {
-    return client.put('/notifications', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        course_id: courseId,
-        creator_id: creatorId,
-        seen: seen,
-      }),
+    return write('PUT', '/notifications', {
+      course_id: courseId,
+      creator_id: creatorId,
+      seen: seen,
     });
   },
 
@@ -249,16 +199,16 @@ export const api = {
     courseId: string,
     userId: string
   ): Promise<Response> {
-    return client.delete('/notifications', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ course_id: courseId, user_id: userId }),
+    return write('DELETE', '/notifications', {
+      course_id: courseId,
+      user_id: userId,
     });
   },
 
-  async search(query: string): Promise<SearchResults> {
-    return client.deserialize<SearchResults>(
-      'GET',
-      `/search?query=${encodeURIComponent(query)}`
+  async search(query: string, signal?: AbortSignal): Promise<SearchResults> {
+    return get<SearchResults>(
+      `/search?query=${encodeURIComponent(query)}`,
+      signal
     );
   },
 
@@ -267,26 +217,27 @@ export const api = {
     params?: {
       withAverages?: boolean;
       withReviews?: boolean;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<GetCourseByIdPayload | null> {
-    return client.deserialize<GetCourseByIdPayload | null>(
-      'GET',
-      client.buildQuery(`/courses/${id}`, {
-        with_averages: params?.withAverages ?? true,
-        with_reviews: params?.withReviews ?? true,
-      })
-    );
+    const endpoint = buildQuery(`/courses/${encodeURIComponent(id ?? '')}`, {
+      with_averages: params?.withAverages ?? true,
+      with_reviews: params?.withReviews ?? true,
+    });
+    const response = await fetch(prefix + endpoint, { signal });
+    if (response.status === 404) return null;
+    return checked(response, endpoint).json();
   },
 
   async getCourses(
     limit: number,
     offset: number,
     withCourseCount?: boolean,
-    filters?: CourseFilter
+    filters?: CourseFilter,
+    signal?: AbortSignal
   ): Promise<GetCoursesPayload> {
-    return client.deserialize<GetCoursesPayload>(
-      'GET',
-      client.buildQuery(`/courses`, {
+    return get<GetCoursesPayload>(
+      buildQuery(`/courses`, {
         levels: filters?.levels?.join(','),
         limit,
         offset,
@@ -296,20 +247,22 @@ export const api = {
         subjects: filters?.subjects?.join(','),
         terms: filters?.terms?.join(','),
         with_course_count: withCourseCount,
-      })
+      }),
+      signal
     );
   },
 
-  async getInstructor(name: string): Promise<GetInstructorPayload> {
-    return client.deserialize<GetInstructorPayload>(
-      'GET',
-      `/instructors/${decodeURIComponent(name)}`
+  async getInstructor(
+    name: string,
+    signal?: AbortSignal
+  ): Promise<GetInstructorPayload> {
+    return get<GetInstructorPayload>(
+      `/instructors/${encodeURIComponent(name)}`,
+      signal
     );
   },
 
-  async getUser(): Promise<UserResponse> {
-    return client.deserialize<UserResponse>('GET', '/user', {
-      credentials: 'include',
-    });
+  async getUser(signal?: AbortSignal): Promise<UserResponse> {
+    return get<UserResponse>('/user', signal);
   },
 };
