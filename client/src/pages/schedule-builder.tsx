@@ -1,3 +1,4 @@
+import { useQueries } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,7 +7,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -14,17 +15,17 @@ import { toast } from 'sonner';
 import { AddToCalendarButton } from '../components/add-to-calendar-button';
 import { CourseSearchBar } from '../components/course-search-bar';
 import { Layout } from '../components/layout';
+import { QueryError } from '../components/query-error';
 import { Select } from '../components/ui/select';
 import { VisualSchedule } from '../components/visual-schedule';
-import { api } from '../lib/api';
 import {
   buildScheduleCalendarEvents,
   sanitizeForFilename,
 } from '../lib/calendar';
+import { scheduleCourseQuery } from '../lib/queries';
 import {
   type BuilderBlock,
   DAY_LABELS,
-  type PinnedScheduleOptions,
   buildScheduleResults,
   formatScheduleMinutes,
   getBlockMeetingLabels,
@@ -43,14 +44,12 @@ import {
   getSearchIndex,
   updateSearchResults,
 } from '../lib/search-index';
-import type { Course } from '../lib/types';
 import {
   courseIdToUrlParam,
   getCurrentTerms,
   pluralize,
   spliceCourseCode,
 } from '../lib/utils';
-import { Loading } from './loading';
 
 const { courses, instructors, coursesIndex, instructorsIndex } =
   getSearchIndex();
@@ -66,29 +65,34 @@ const getCalendarOrigin = () =>
     ? 'https://mcgill.courses'
     : window.location.origin;
 
-type UrlScheduleState = {
+type ScheduleState = {
   selectedTerm: string;
   termSchedule: StoredTermSchedule;
 };
 
-const readPinnedOptionsFromUrl = (searchParams: URLSearchParams) =>
+const readPinnedOptionsFromUrl = (
+  searchParams: URLSearchParams,
+  selectedCourseIds: string[]
+) =>
   Object.fromEntries(
     searchParams.getAll('pin').flatMap((value) => {
       const separatorIndex = value.indexOf(':');
 
       if (separatorIndex === -1) return [];
 
-      const courseId = value.slice(0, separatorIndex);
+      const courseId = value.slice(0, separatorIndex).toUpperCase();
       const optionId = value.slice(separatorIndex + 1);
 
-      return courseId && optionId ? [[courseId, optionId]] : [];
+      return selectedCourseIds.includes(courseId) && optionId
+        ? [[courseId, optionId]]
+        : [];
     })
   );
 
 const readUrlScheduleState = (
   searchParams: URLSearchParams,
   currentTerms: readonly string[]
-): UrlScheduleState | undefined => {
+): ScheduleState | undefined => {
   const hasScheduleParams = [
     'term',
     'course',
@@ -105,14 +109,19 @@ const readUrlScheduleState = (
     term && currentTerms.includes(term) ? term : (currentTerms[0] ?? '');
 
   const selectedCourseIds = [
-    ...new Set(searchParams.getAll('course').filter(Boolean)),
+    ...new Set(
+      searchParams
+        .getAll('course')
+        .filter(Boolean)
+        .map((id) => id.toUpperCase())
+    ),
   ];
 
   return {
     selectedTerm,
     termSchedule: {
       allowConflicts: searchParams.get('conflicts') === '1',
-      pinnedOptions: readPinnedOptionsFromUrl(searchParams),
+      pinnedOptions: readPinnedOptionsFromUrl(searchParams, selectedCourseIds),
       selectedCourseIds,
       selectedResultId: searchParams.get('result') ?? undefined,
     },
@@ -166,23 +175,43 @@ const buildShareUrl = (
   return url.toString();
 };
 
+const emptySchedule: StoredTermSchedule = {
+  allowConflicts: false,
+  pinnedOptions: {},
+  selectedCourseIds: [],
+};
+
+const readSchedule = (
+  terms: readonly string[],
+  term?: string
+): ScheduleState => {
+  const stored = readStoredSchedule(terms);
+  const selectedTerm = term ?? stored?.selectedTerm ?? terms[0];
+
+  return {
+    selectedTerm,
+    termSchedule: stored?.schedulesByTerm[selectedTerm] ?? emptySchedule,
+  };
+};
+
 export const ScheduleBuilder = () => {
   const currentTerms = useMemo(() => getCurrentTerms(), []);
-
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [initialUrlSchedule] = useState(() =>
-    readUrlScheduleState(searchParams, currentTerms)
+  const [{ selectedTerm, termSchedule }, setSchedule] = useState(
+    () =>
+      readUrlScheduleState(searchParams, currentTerms) ??
+      readSchedule(currentTerms)
   );
 
-  const restoredInitialUrlSchedule = useRef(false);
+  const { allowConflicts, pinnedOptions, selectedCourseIds, selectedResultId } =
+    termSchedule;
 
-  const storedSchedule = useMemo(
-    () => readStoredSchedule(currentTerms),
-    [currentTerms]
-  );
-
-  const [loadingCourseId, setLoadingCourseId] = useState<string | null>(null);
+  const updateSchedule = (changes: Partial<StoredTermSchedule>) =>
+    setSchedule({
+      selectedTerm,
+      termSchedule: { ...termSchedule, ...changes },
+    });
 
   const [searchResults, setSearchResults] = useState<SearchResults>({
     query: '',
@@ -190,40 +219,33 @@ export const ScheduleBuilder = () => {
     instructors: [],
   });
 
-  const [restoredSchedule, setRestoredSchedule] = useState(false);
-  const [selectedCourses, setSelectedCourses] = useState<Course[]>([]);
+  const { selectedCourses, pending, unavailable } = useQueries({
+    queries: selectedCourseIds.map(scheduleCourseQuery),
+    combine: (queries) => ({
+      selectedCourses: queries.flatMap(({ data }) =>
+        data ? [data.course] : []
+      ),
+      pending: queries.some((query) => query.isPending),
+      unavailable: queries.flatMap(({ data, refetch }, index) =>
+        data ? [] : [{ id: selectedCourseIds[index], refetch }]
+      ),
+    }),
+  });
 
-  const [selectedResultId, setSelectedResultId] = useState<
-    string | undefined
-  >();
-
-  const [selectedTerm, setSelectedTerm] = useState(
-    () =>
-      initialUrlSchedule?.selectedTerm ??
-      storedSchedule?.selectedTerm ??
-      currentTerms[0]
-  );
-
-  const [pinnedOptions, setPinnedOptions] = useState<PinnedScheduleOptions>({});
-  const [allowConflicts, setAllowConflicts] = useState(false);
-
-  const visibleSearchResults = useMemo(() => {
-    const selectedCourseIds = new Set(
-      selectedCourses.map((course) => course._id)
-    );
-
-    return {
+  const visibleSearchResults = useMemo(
+    () => ({
       query: searchResults.query,
       courses: searchResults.courses
         .filter(
           (course) =>
-            !selectedCourseIds.has(course._id) &&
+            !selectedCourseIds.includes(course._id) &&
             course.terms.includes(selectedTerm)
         )
         .slice(0, 6),
       instructors: [],
-    };
-  }, [searchResults, selectedCourses, selectedTerm]);
+    }),
+    [searchResults, selectedCourseIds, selectedTerm]
+  );
 
   const build = useMemo(
     () =>
@@ -248,17 +270,11 @@ export const ScheduleBuilder = () => {
 
   const activeResultIndex = Math.max(selectedResultIndex, 0);
   const result = results[activeResultIndex];
-  const isRestoringSchedule = !restoredSchedule;
   const resultCountLabel = formatResultCount(results.length, build.truncated);
 
   const currentTermSchedule = useMemo<StoredTermSchedule>(
-    () => ({
-      allowConflicts,
-      pinnedOptions,
-      selectedCourseIds: selectedCourses.map((course) => course._id),
-      selectedResultId: result?.id,
-    }),
-    [allowConflicts, pinnedOptions, result?.id, selectedCourses]
+    () => ({ ...termSchedule, selectedResultId: result?.id }),
+    [termSchedule, result?.id]
   );
 
   const pinnedCourseIds = useMemo(
@@ -291,74 +307,7 @@ export const ScheduleBuilder = () => {
   }, [activeResultIndex, result, selectedTerm]);
 
   useEffect(() => {
-    const shouldUseInitialUrlSchedule =
-      !restoredInitialUrlSchedule.current &&
-      initialUrlSchedule?.selectedTerm === selectedTerm;
-
-    const storedSchedule = readStoredSchedule(currentTerms);
-
-    const termSchedule = shouldUseInitialUrlSchedule
-      ? initialUrlSchedule.termSchedule
-      : storedSchedule?.schedulesByTerm[selectedTerm];
-
-    const selectedCourseIds = termSchedule?.selectedCourseIds ?? [];
-
-    let active = true;
-
-    setRestoredSchedule(false);
-    setAllowConflicts(termSchedule?.allowConflicts ?? false);
-    setPinnedOptions(termSchedule?.pinnedOptions ?? {});
-    setSelectedResultId(termSchedule?.selectedResultId);
-
-    if (selectedCourseIds.length === 0) {
-      setSelectedCourses([]);
-
-      if (shouldUseInitialUrlSchedule) {
-        restoredInitialUrlSchedule.current = true;
-      }
-
-      setRestoredSchedule(true);
-
-      return;
-    }
-
-    Promise.all(
-      selectedCourseIds.map((courseId) =>
-        api.getCourseById(courseId, {
-          withAverages: false,
-          withReviews: false,
-        })
-      )
-    )
-      .then((payloads) => {
-        if (!active) return;
-
-        setSelectedCourses(
-          payloads.flatMap((payload) =>
-            payload === null ? [] : [payload.course]
-          )
-        );
-      })
-      .catch(() => {
-        toast.error('Failed to restore schedule');
-      })
-      .finally(() => {
-        if (!active) return;
-
-        if (shouldUseInitialUrlSchedule) {
-          restoredInitialUrlSchedule.current = true;
-        }
-
-        setRestoredSchedule(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [currentTerms, initialUrlSchedule, selectedTerm]);
-
-  useEffect(() => {
-    if (!restoredSchedule) return;
+    if (unavailable.length > 0) return;
 
     const previous = readStoredSchedule(currentTerms);
 
@@ -378,55 +327,17 @@ export const ScheduleBuilder = () => {
   }, [
     currentTerms,
     currentTermSchedule,
-    restoredSchedule,
+    unavailable.length,
     selectedTerm,
     setSearchParams,
   ]);
 
-  useEffect(() => {
-    if (!restoredSchedule) return;
+  const addCourse = (course: CourseData) => {
+    if (selectedCourseIds.includes(course._id)) return false;
 
-    const selectedCourseIds = new Set(
-      selectedCourses.map((course) => course._id)
-    );
+    updateSchedule({ selectedCourseIds: [...selectedCourseIds, course._id] });
 
-    setPinnedOptions((previous) => {
-      const entries = Object.entries(previous).filter(([courseId]) =>
-        selectedCourseIds.has(courseId)
-      );
-
-      if (entries.length === Object.keys(previous).length) return previous;
-
-      return Object.fromEntries(entries);
-    });
-  }, [restoredSchedule, selectedCourses]);
-
-  const addCourse = async (course: CourseData) => {
-    if (selectedCourses.some((selected) => selected._id === course._id)) {
-      return false;
-    }
-
-    setLoadingCourseId(course._id);
-
-    try {
-      const payload = await api.getCourseById(course._id, {
-        withAverages: false,
-        withReviews: false,
-      });
-
-      if (payload === null) {
-        toast.error('Course could not be found');
-        return false;
-      }
-
-      setSelectedCourses((previous) => [...previous, payload.course]);
-      return true;
-    } catch {
-      toast.error('Failed to fetch course schedule');
-      return false;
-    } finally {
-      setLoadingCourseId(null);
-    }
+    return true;
   };
 
   const handleInputChange = (query: string) => {
@@ -453,22 +364,18 @@ export const ScheduleBuilder = () => {
     });
 
   const removeCourse = (courseId: string) => {
-    setSelectedCourses((previous) =>
-      previous.filter((course) => course._id !== courseId)
-    );
-    setPinnedOptions((previous) => {
-      const next = { ...previous };
-      delete next[courseId];
-      return next;
+    const next = { ...pinnedOptions };
+    delete next[courseId];
+
+    updateSchedule({
+      selectedCourseIds: selectedCourseIds.filter((id) => id !== courseId),
+      pinnedOptions: next,
     });
   };
 
   const reset = () => {
     resetSearch();
-    setAllowConflicts(false);
-    setPinnedOptions({});
-    setSelectedCourses([]);
-    setSelectedResultId(undefined);
+    setSchedule({ selectedTerm, termSchedule: emptySchedule });
   };
 
   const copyShareUrl = async () => {
@@ -491,8 +398,7 @@ export const ScheduleBuilder = () => {
     if (term === selectedTerm) return;
 
     resetSearch();
-    setRestoredSchedule(false);
-    setSelectedTerm(term);
+    setSchedule(readSchedule(currentTerms, term));
   };
 
   const selectResultIndex = (index: number) => {
@@ -502,7 +408,7 @@ export const ScheduleBuilder = () => {
       ((index % results.length) + results.length) % results.length;
     const result = results[indexWithinResults];
 
-    setSelectedResultId(result.id);
+    updateSchedule({ selectedResultId: result.id });
   };
 
   const togglePinnedBlock = (block: BuilderBlock) => {
@@ -514,21 +420,37 @@ export const ScheduleBuilder = () => {
 
     if (!option) return;
 
-    setPinnedOptions((previous) => {
-      const next = { ...previous };
+    const next = { ...pinnedOptions };
 
-      if (next[option.courseId] === option.id) {
-        delete next[option.courseId];
-      } else {
-        next[option.courseId] = option.id;
-      }
+    if (next[option.courseId] === option.id) {
+      delete next[option.courseId];
+    } else {
+      next[option.courseId] = option.id;
+    }
 
-      return next;
-    });
+    updateSchedule({ pinnedOptions: next });
   };
 
-  if (isRestoringSchedule) {
-    return <Loading />;
+  if (!pending && unavailable.length > 0) {
+    return (
+      <Layout>
+        {unavailable.map(({ id, refetch }) => (
+          <div key={id} className='text-center dark:text-gray-200'>
+            <QueryError
+              message={`Could not load ${id}.`}
+              retry={() => void refetch()}
+            />
+            <button
+              className='cursor-pointer underline'
+              onClick={() => removeCourse(id)}
+              type='button'
+            >
+              Remove {id}
+            </button>
+          </div>
+        ))}
+      </Layout>
+    );
   }
 
   return (
@@ -568,7 +490,9 @@ export const ScheduleBuilder = () => {
                 <input
                   checked={allowConflicts}
                   className='size-4 cursor-pointer rounded border-slate-300 text-red-600 focus:ring-red-500 dark:border-neutral-700 dark:bg-neutral-900'
-                  onChange={(event) => setAllowConflicts(event.target.checked)}
+                  onChange={(event) =>
+                    updateSchedule({ allowConflicts: event.target.checked })
+                  }
                   type='checkbox'
                 />
                 <span>Allow time conflicts</span>
@@ -577,6 +501,7 @@ export const ScheduleBuilder = () => {
                 <button
                   aria-label='Copy share URL'
                   className='inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-gray-500 ring-1 ring-slate-200 hover:bg-white hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 dark:text-gray-400 dark:ring-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-gray-100'
+                  disabled={pending}
                   onClick={() => void copyShareUrl()}
                   title='Copy share URL'
                   type='button'
@@ -586,7 +511,7 @@ export const ScheduleBuilder = () => {
                 <AddToCalendarButton
                   ariaLabel='Export schedule to calendar'
                   className='size-9 shrink-0 justify-center rounded-md border-transparent bg-transparent p-0 text-gray-500 shadow-none ring-1 ring-slate-200 hover:bg-white hover:text-gray-900 focus-visible:outline-red-500 disabled:cursor-not-allowed dark:text-gray-400 dark:ring-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-gray-100'
-                  disabled={!calendarPayload}
+                  disabled={pending || !calendarPayload}
                   iconClassName='size-4'
                   payload={calendarPayload}
                   title={
@@ -617,11 +542,7 @@ export const ScheduleBuilder = () => {
               <CourseSearchBar
                 handleInputChange={handleInputChange}
                 inputClassName='lg:min-w-0'
-                onCourseSelect={(course) => {
-                  if (loadingCourseId !== null) return false;
-
-                  return addCourse(course);
-                }}
+                onCourseSelect={addCourse}
                 onResultClick={resetSearch}
                 placeholder='Search courses'
                 results={visibleSearchResults}
@@ -637,10 +558,10 @@ export const ScheduleBuilder = () => {
                   Courses
                 </div>
                 <div className='text-xs font-medium text-gray-500 dark:text-gray-400'>
-                  {selectedCourses.length}
+                  {pending ? 'Loading…' : selectedCourses.length}
                 </div>
               </div>
-              {selectedCourses.length > 0 ? (
+              {selectedCourseIds.length > 0 ? (
                 <div className='divide-y divide-slate-200 overflow-hidden rounded-md bg-white/70 ring-1 ring-slate-200 dark:divide-neutral-800 dark:bg-neutral-900/40 dark:ring-neutral-800'>
                   {selectedCourses.map((course) => {
                     const selectedOption = result?.options.find(
@@ -755,9 +676,9 @@ export const ScheduleBuilder = () => {
             <div className='mb-4 flex flex-col gap-3 border-slate-200 pb-4 md:flex-row md:items-center md:justify-between dark:border-neutral-800'>
               <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-sm'>
                 <span className='font-semibold text-gray-950 dark:text-gray-100'>
-                  {resultCountLabel}
+                  {pending ? 'Loading schedule…' : resultCountLabel}
                 </span>
-                {result && (
+                {!pending && result && (
                   <span className='text-gray-500 dark:text-gray-400'>
                     {formatResultTime(result.earliestStart)} to{' '}
                     {formatResultTime(result.latestEnd)} ·{' '}
@@ -769,7 +690,7 @@ export const ScheduleBuilder = () => {
                 <button
                   aria-label='Previous schedule'
                   className='inline-flex size-9 cursor-pointer items-center justify-center text-gray-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-gray-300 dark:text-gray-200 dark:hover:bg-neutral-700 dark:disabled:text-gray-600'
-                  disabled={results.length === 0}
+                  disabled={pending || results.length === 0}
                   onClick={() => selectResultIndex(activeResultIndex - 1)}
                   title='Previous schedule'
                   type='button'
@@ -786,7 +707,7 @@ export const ScheduleBuilder = () => {
                 <button
                   aria-label='Next schedule'
                   className='inline-flex size-9 cursor-pointer items-center justify-center text-gray-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-gray-300 dark:text-gray-200 dark:hover:bg-neutral-700 dark:disabled:text-gray-600'
-                  disabled={results.length === 0}
+                  disabled={pending || results.length === 0}
                   onClick={() => selectResultIndex(activeResultIndex + 1)}
                   title='Next schedule'
                   type='button'
@@ -796,7 +717,9 @@ export const ScheduleBuilder = () => {
               </div>
             </div>
 
-            {selectedCourses.length === 0 ? (
+            {pending ? (
+              <div className='min-h-[520px]' aria-busy='true' />
+            ) : selectedCourses.length === 0 ? (
               <div className='flex min-h-[520px] items-center justify-center rounded-md border border-dashed border-slate-300 bg-white/60 text-sm font-medium text-gray-500 shadow-sm transition-colors duration-200 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-gray-400'>
                 No courses selected
               </div>
