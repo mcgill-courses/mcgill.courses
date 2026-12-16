@@ -19,9 +19,11 @@ type Params = Record<string, string | number | boolean | undefined>;
 
 const buildQuery = (path: string, params: Params) => {
   const query = new URLSearchParams();
+
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
+
   return query.size ? `${path}?${query}` : path;
 };
 
@@ -31,6 +33,7 @@ const checked = (response: Response, endpoint: string) => {
       `request to ${endpoint} failed with status ${response.status}`
     );
   }
+
   return response;
 };
 
@@ -47,6 +50,7 @@ const write = async (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+
   return checked(response, endpoint);
 };
 
@@ -212,8 +216,11 @@ export const api = {
       with_averages: params?.withAverages ?? true,
       with_reviews: params?.withReviews ?? true,
     });
+
     const response = await fetch(prefix + endpoint, { signal });
+
     if (response.status === 404) return null;
+
     return checked(response, endpoint).json();
   },
 
