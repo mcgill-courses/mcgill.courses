@@ -189,7 +189,7 @@ describe('App', () => {
     ).not.toBeInTheDocument();
 
     expect(
-      screen.getByRole('link', { name: /MATH\s*240/ })
+      await screen.findByRole('link', { name: /MATH\s*240/ })
     ).toBeInTheDocument();
   });
 

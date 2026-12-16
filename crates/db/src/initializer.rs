@@ -173,6 +173,11 @@ impl Initializer {
 
           self.populate(reviews, runner).await?;
         }
+        Seed::Unknown(path)
+          if path.extension().is_some_and(|ext| ext == "json") =>
+        {
+          return Err(Error::InvalidSeed(path));
+        }
         Seed::Unknown(path) => {
           warn!(
             "Unknown seed type encountered from {}, continuing...",

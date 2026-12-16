@@ -1,4 +1,5 @@
 import { Tab } from '@headlessui/react';
+import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, m } from 'framer-motion';
 import {
   ExternalLink,
@@ -7,20 +8,19 @@ import {
   Snowflake,
   Sun,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link, useParams } from 'react-router-dom';
-import { toast } from 'sonner';
 import { twMerge } from 'tailwind-merge';
 
 import { CourseInfoStats } from '../components/course-info-stats';
 import { CourseReview, ReviewAttachment } from '../components/course-review';
 import { Layout } from '../components/layout';
+import { QueryError } from '../components/query-error';
 import { ReviewEmptyPrompt } from '../components/review-empty-prompt';
 import { useAuth } from '../hooks/use-auth';
 import { api } from '../lib/api';
-import { Course, type Instructor as InstructorType } from '../lib/types';
-import type { Review } from '../lib/types';
+import type { Course, Review } from '../lib/types';
 import {
   courseIdToUrlParam,
   getCurrentTerm,
@@ -30,87 +30,80 @@ import { Loading } from './loading';
 import { NotFound } from './not-found';
 
 export const Instructor = () => {
-  const params = useParams<{ name: string }>();
+  const { name = '' } = useParams<{ name: string }>();
 
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ['instructor', name],
+    queryFn: ({ signal }) => api.getInstructor(name, signal),
+    enabled: Boolean(name),
+    retry: false,
+  });
+
+  if (!name) return <NotFound />;
+  if (isPending) return <Loading />;
+
+  if (isError && !data) {
+    return (
+      <Layout>
+        <QueryError
+          message='Failed to fetch instructor'
+          retry={() => refetch()}
+        />
+      </Layout>
+    );
+  }
+
+  if (!data?.instructor) return <NotFound />;
+
+  return (
+    <InstructorDetails
+      key={name}
+      name={data.instructor.name}
+      courses={data.courses}
+      reviews={data.reviews}
+    />
+  );
+};
+
+type InstructorDetailsProps = {
+  name: string;
+  courses: Course[];
+  reviews: Review[];
+};
+
+const InstructorDetails = ({
+  name,
+  courses,
+  reviews,
+}: InstructorDetailsProps) => {
+  const user = useAuth();
+  const currentTerm = getCurrentTerm();
+
+  const [activeTab, setActiveTab] = useState(currentTerm);
   const [showAllReviews, setShowAllReviews] = useState(false);
 
-  const [instructor, setInstructor] = useState<
-    InstructorType | undefined | null
-  >(undefined);
-
-  const [courses, setCourses] = useState<Course[]>([]);
-
-  const currentTerm = getCurrentTerm();
-  const [activeTab, setActiveTab] = useState<string>(currentTerm);
-
-  const user = useAuth();
-
-  useEffect(() => {
-    if (!params.name) return;
-
-    api
-      .getInstructor(params.name)
-      .then((data) => {
-        setInstructor(data.instructor);
-        setReviews(data.reviews);
-        setCourses(data.courses);
-      })
-      .catch(() => {
-        toast.error('Failed to fetch instructor');
-      });
-  }, [params.name]);
-
-  const academicTerms = getCurrentTerms();
-
-  const orderedTerms = [
-    currentTerm,
-    ...academicTerms.filter((t) => t !== currentTerm),
-  ];
-
-  const getCoursesForTerm = (term: string) => {
-    if (!instructor) return [];
-    return courses.filter((course) =>
-      course.instructors.some(
-        (ins) => ins.name === instructor.name && ins.term === term
-      )
-    );
-  };
-
-  const currentTermHasCourses = getCoursesForTerm(currentTerm).length > 0;
-
-  useEffect(() => {
-    if (instructor) {
-      if (currentTermHasCourses) {
-        setActiveTab(currentTerm);
-      } else {
-        setActiveTab('all');
-      }
-    }
-  }, [instructor]);
-
-  if (instructor === undefined) {
-    return <Loading />;
-  }
-
-  if (instructor === null) {
-    return <NotFound />;
-  }
-
-  const userReview = reviews.find((r) => r.userId === user?.id);
+  const orderedReviews = user
+    ? [
+        ...reviews.filter((review) => review.userId === user.id),
+        ...reviews.filter((review) => review.userId !== user.id),
+      ]
+    : reviews;
 
   const reviewCount = reviews.length;
   const reviewLabel = reviewCount === 1 ? 'review' : 'reviews';
 
-  const decodedName = params.name ? decodeURIComponent(params.name) : '';
-
-  const uniqueCourses = courses.filter((course) =>
-    course.instructors.some((instructor) => instructor.name === decodedName)
-  );
+  const orderedTerms = [
+    currentTerm,
+    ...getCurrentTerms().filter((term) => term !== currentTerm),
+  ];
 
   const tabItems = [
     ...orderedTerms.flatMap((term) => {
-      const termCourses = getCoursesForTerm(term);
+      const termCourses = courses.filter((course) =>
+        course.instructors.some(
+          (instructor) => instructor.name === name && instructor.term === term
+        )
+      );
 
       if (termCourses.length === 0) {
         return [];
@@ -129,7 +122,7 @@ export const Instructor = () => {
 
       return [
         {
-          count: termCourses.length,
+          courses: termCourses,
           icon,
           id: term,
           name: term,
@@ -137,83 +130,39 @@ export const Instructor = () => {
       ];
     }),
     {
-      count: uniqueCourses.length,
+      courses,
       icon: null,
       id: 'all',
       name: 'All',
     },
   ];
 
-  const visibleActiveTab = tabItems.some((tab) => tab.id === activeTab)
-    ? activeTab
-    : 'all';
-
-  const selectedTabIndex = Math.max(
-    tabItems.findIndex((tab) => tab.id === visibleActiveTab),
-    0
-  );
-
-  const activeCourses =
-    visibleActiveTab === 'all'
-      ? uniqueCourses
-      : getCoursesForTerm(visibleActiveTab);
-
-  const selectTab = (index: number) => {
-    const tab = tabItems[index];
-
-    if (tab) {
-      setActiveTab(tab.id);
-    }
-  };
-
-  const updateLikes = (review: Review) => {
-    return (likes: number) => {
-      if (reviews) {
-        const updated = reviews.slice();
-
-        const updatedReview = updated.find(
-          (r) => r.courseId == review.courseId && r.userId == review.userId
-        );
-
-        if (updatedReview === undefined) {
-          toast.error("Can't update likes for review that doesn't exist");
-          return;
-        }
-
-        updatedReview.likes = likes;
-
-        setReviews(updated);
-      }
-    };
-  };
+  const selectedTabIndex = tabItems.findIndex((tab) => tab.id === activeTab);
+  const selectedIndex =
+    selectedTabIndex === -1 ? tabItems.length - 1 : selectedTabIndex;
+  const selectedTab = tabItems[selectedIndex];
 
   return (
     <Layout>
       <Helmet>
-        <title>{instructor.name} - mcgill.courses</title>
+        <title>{name} - mcgill.courses</title>
 
         <meta property='og:type' content='website' />
         <meta property='og:url' content={`https://mcgill.courses/explore`} />
-        <meta
-          property='og:title'
-          content={`${instructor.name}- mcgill.courses`}
-        />
+        <meta property='og:title' content={`${name}- mcgill.courses`} />
 
         <meta
           property='twitter:url'
           content={`https://mcgill.courses/explore`}
         />
-        <meta
-          property='twitter:title'
-          content={`${instructor.name}- mcgill.courses`}
-        />
+        <meta property='twitter:title' content={`${name}- mcgill.courses`} />
       </Helmet>
 
       <div className='mx-auto mt-10 max-w-5xl'>
         <div className='rounded-md bg-slate-50 px-6 pt-6 pb-10 dark:bg-neutral-800'>
           <div className='mb-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center'>
             <h1 className='text-3xl font-semibold wrap-break-word text-gray-800 dark:text-gray-200'>
-              {params.name && decodeURIComponent(params.name)}
+              {name}
             </h1>
             <div className='flex flex-nowrap items-center gap-2'>
               <div className='flex h-6 shrink-0 items-center gap-1 rounded-full bg-slate-200 px-2 text-xs font-medium text-gray-700 dark:bg-neutral-700 dark:text-gray-300'>
@@ -221,7 +170,7 @@ export const Instructor = () => {
                 {reviewCount} {reviewLabel}
               </div>
               <a
-                href={`https://www.mcgill.ca/search/?query=${params.name && encodeURIComponent(params.name)}`}
+                href={`https://www.mcgill.ca/search/?query=${encodeURIComponent(name)}`}
                 className='my-auto shrink-0 dark:text-gray-200'
                 target='_blank'
               >
@@ -235,10 +184,13 @@ export const Instructor = () => {
 
           <div className='grid grid-cols-1 gap-6 md:grid-cols-2'>
             <div>
-              <Tab.Group selectedIndex={selectedTabIndex} onChange={selectTab}>
+              <Tab.Group
+                selectedIndex={selectedIndex}
+                onChange={(index) => setActiveTab(tabItems[index].id)}
+              >
                 <div className='styled-scrollbar overflow-x-auto'>
                   <Tab.List className='flex w-max min-w-full border-b border-slate-200 dark:border-neutral-700'>
-                    {tabItems.map(({ count, icon, id, name }) => (
+                    {tabItems.map(({ courses, icon, id, name }) => (
                       <Tab
                         key={id}
                         className={({ selected }) =>
@@ -253,7 +205,7 @@ export const Instructor = () => {
                         {icon}
                         {name}{' '}
                         <span className='text-xs font-medium text-gray-400 dark:text-gray-500'>
-                          {count}
+                          {courses.length}
                         </span>
                       </Tab>
                     ))}
@@ -262,15 +214,15 @@ export const Instructor = () => {
                 <div className='mt-4'>
                   <AnimatePresence mode='wait'>
                     <m.div
-                      key={visibleActiveTab}
+                      key={selectedTab.id}
                       initial={{ opacity: 0, y: 12 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -12 }}
                       transition={{ duration: 0.2, ease: 'easeOut' }}
                     >
-                      {activeCourses.length > 0 ? (
+                      {selectedTab.courses.length > 0 ? (
                         <div className='styled-scrollbar grid grid-cols-2 gap-2 overflow-y-scroll md:max-h-72 lg:max-h-44'>
-                          {activeCourses.map((course) => (
+                          {selectedTab.courses.map((course) => (
                             <Link
                               key={course._id}
                               to={`/course/${courseIdToUrlParam(course._id)}`}
@@ -317,33 +269,19 @@ export const Instructor = () => {
       </div>
       <div className='mx-auto mt-6 max-w-5xl'>
         <div>
-          {userReview && (
-            <CourseReview
-              canModify={false}
-              handleDelete={() => undefined}
-              includeTaughtBy={false}
-              openEditReview={() => undefined}
-              review={userReview}
-              attachment={ReviewAttachment.ScrollButton}
-              updateLikes={updateLikes(userReview)}
-            />
-          )}
-          {reviews &&
-            reviews
-              .filter((review) => (user ? review.userId !== user.id : true))
-              .slice(0, showAllReviews ? reviews.length : 8)
-              .map((review) => (
-                <CourseReview
-                  canModify={false}
-                  handleDelete={() => undefined}
-                  includeTaughtBy={false}
-                  key={`${review.userId}-${review.timestamp}`}
-                  openEditReview={() => undefined}
-                  review={review}
-                  attachment={ReviewAttachment.ScrollButton}
-                  updateLikes={updateLikes(review)}
-                />
-              ))}
+          {orderedReviews
+            .slice(0, showAllReviews ? reviewCount : 8)
+            .map((review) => (
+              <CourseReview
+                canModify={false}
+                handleDelete={() => undefined}
+                includeTaughtBy={false}
+                key={`${review.courseId}-${review.userId}`}
+                openEditReview={() => undefined}
+                review={review}
+                attachment={ReviewAttachment.ScrollButton}
+              />
+            ))}
         </div>
         {!showAllReviews && reviewCount > 8 && (
           <div className='flex justify-center text-gray-400 dark:text-neutral-500'>
