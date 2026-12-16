@@ -44,7 +44,7 @@ dev: services typeshare
     --timestamp-format 'HH:mm:ss' \
     --color \
     -- \
-    'just watch run -- --db-name=mcgill-courses' \
+    'just watch run -- --db-name=mcgill-courses serve' \
     'pnpm -r run dev'
 
 [group: 'test']
@@ -67,7 +67,7 @@ forbid:
 
 [group: 'setup']
 initialize *args: restart-services
-  cargo run -- --source=seed --initialize --db-name=mcgill-courses {{ args }}
+  cargo run -- --db-name=mcgill-courses seed {{ args }}
 
 [group: 'setup']
 install-dev-deps:
@@ -115,7 +115,7 @@ run-container: build-container
 
 [group: 'dev']
 serve:
-  cargo run -- --db-name=mcgill-courses
+  cargo run -- --db-name=mcgill-courses serve
 
 [group: 'setup']
 services:
