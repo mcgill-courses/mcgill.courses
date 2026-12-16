@@ -156,11 +156,13 @@ describe('Navbar', () => {
     useAuthMock.mockReturnValue({ id: 'user-1' });
 
     getNotificationsMock.mockResolvedValue([]);
+
     const user = userEvent.setup();
 
     renderNavbar('/explore');
 
     expect(getNotificationsMock).toHaveBeenCalledTimes(1);
+
     expect(screen.getByTestId('course-search')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Notifications' })

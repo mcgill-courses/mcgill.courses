@@ -36,16 +36,19 @@ beforeEach(() => {
       disconnect() {}
     }
   );
+
   vi.stubGlobal(
     'IntersectionObserver',
     class {
       constructor(
         private callback: (entries: { isIntersecting: boolean }[]) => void
       ) {}
+
       observe(element: Element) {
         if (element.textContent?.includes('foo'))
           this.callback([{ isIntersecting: true }]);
       }
+
       disconnect() {}
     }
   );
@@ -56,6 +59,7 @@ const openDropdown = async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -65,6 +69,7 @@ const openDropdown = async () => {
   );
 
   await user.click(screen.getByRole('button', { name: 'Notifications' }));
+
   return { client, user };
 };
 
@@ -72,10 +77,13 @@ it('retries a failed notification query', async () => {
   vi.spyOn(api, 'getNotifications')
     .mockRejectedValueOnce(new Error('foo'))
     .mockResolvedValueOnce([]);
+
   const { user } = await openDropdown();
+
   await user.click(
     await screen.findByText('Failed to get notifications. Try again')
   );
+
   expect(
     await screen.findByText(
       'All caught up! Subscribe to courses to get notified when a user leaves a review.'
@@ -86,9 +94,11 @@ it('retries a failed notification query', async () => {
 it('marks only the visible review as read and deletes it independently', async () => {
   const foo = notification('foo');
   const bar = notification('bar');
+
   vi.spyOn(api, 'getNotifications')
     .mockResolvedValueOnce([foo, bar])
     .mockImplementation(() => new Promise(() => {}));
+
   const read = vi
     .spyOn(api, 'updateNotification')
     .mockResolvedValue(new Response());
@@ -97,12 +107,14 @@ it('marks only the visible review as read and deletes it independently', async (
     .mockResolvedValue(new Response());
 
   const { client, user } = await openDropdown();
+
   await waitFor(() =>
     expect(client.getQueryData(['notifications', 'qux'])).toEqual([
       { ...foo, seen: true },
       bar,
     ])
   );
+
   expect(read.mock.calls).toEqual([['COMP202', 'foo', true]]);
   expect(
     screen.getAllByRole('link', {
@@ -115,8 +127,10 @@ it('marks only the visible review as read and deletes it independently', async (
       name: 'Delete notification for COMP202',
     })[0]
   );
+
   await waitFor(() =>
     expect(client.getQueryData(['notifications', 'qux'])).toEqual([bar])
   );
+
   expect(remove.mock.calls).toEqual([['COMP202', 'foo']]);
 });

@@ -15,8 +15,10 @@ const notificationsKey = (userId: string) => ['notifications', userId] as const;
 const NotificationItem = ({ notification }: { notification: Notification }) => {
   const { review, seen } = notification;
   const { courseId, userId: creatorId } = review;
+
   const queryClient = useQueryClient();
   const queryKey = notificationsKey(notification.userId);
+
   const ref = useRef<HTMLDivElement>(null);
 
   const { mutate, isPending, variables } = useMutation({
@@ -34,6 +36,7 @@ const NotificationItem = ({ notification }: { notification: Notification }) => {
           ) {
             return [item];
           }
+
           return action === 'read' ? [{ ...item, seen: true }] : [];
         })
       );
@@ -67,6 +70,7 @@ const NotificationItem = ({ notification }: { notification: Notification }) => {
     });
 
     observer.observe(ref.current);
+
     return () => observer.disconnect();
   }, [seen, mutate]);
 
