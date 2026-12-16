@@ -197,11 +197,13 @@ const readSchedule = (
 export const ScheduleBuilder = () => {
   const currentTerms = useMemo(() => getCurrentTerms(), []);
   const [searchParams, setSearchParams] = useSearchParams();
+
   const [{ selectedTerm, termSchedule }, setSchedule] = useState(
     () =>
       readUrlScheduleState(searchParams, currentTerms) ??
       readSchedule(currentTerms)
   );
+
   const { allowConflicts, pinnedOptions, selectedCourseIds, selectedResultId } =
     termSchedule;
 
@@ -334,6 +336,7 @@ export const ScheduleBuilder = () => {
     if (selectedCourseIds.includes(course._id)) return false;
 
     updateSchedule({ selectedCourseIds: [...selectedCourseIds, course._id] });
+
     return true;
   };
 

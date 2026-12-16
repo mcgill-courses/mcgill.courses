@@ -24,6 +24,7 @@ afterEach(() => {
 it('keeps the saved schedule and retries only the failed course', async () => {
   const terms = getCurrentTerms();
   const selectedTerm = terms[0];
+
   const schedule = {
     selectedTerm,
     schedulesByTerm: {
@@ -40,11 +41,13 @@ it('keeps the saved schedule and retries only the failed course', async () => {
 
   const course = (_id: string) =>
     Response.json({ course: { _id, title: 'foo' } });
+
   const fetch = vi
     .fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(course('FOOO100'))
     .mockResolvedValueOnce(new Response(null, { status: 500 }))
     .mockResolvedValueOnce(course('BARR200'));
+
   vi.stubGlobal('fetch', fetch);
 
   const client = new QueryClient({
@@ -76,6 +79,7 @@ it('keeps the saved schedule and retries only the failed course', async () => {
   expect(
     screen.getByRole('checkbox', { name: 'Allow time conflicts' })
   ).toBeChecked();
+
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/courses/FOOO100?with_averages=false&with_reviews=false',
     '/api/courses/BARR200?with_averages=false&with_reviews=false',
