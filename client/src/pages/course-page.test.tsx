@@ -52,6 +52,7 @@ const renderCourse = (path = '/course/comp-202') => {
     [{ path: '/course/:id', element: <CoursePage /> }],
     { initialEntries: [path] }
   );
+
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -75,6 +76,7 @@ afterEach(() => {
 it('expands and scrolls to the linked review', async () => {
   vi.spyOn(api, 'getCourseById').mockResolvedValue(payload('202', 9));
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
+
   const scroll = vi.fn();
   const original = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = scroll;
@@ -88,7 +90,9 @@ it('expands and scrolls to the linked review', async () => {
         block: 'center',
       })
     );
+
     const target = document.getElementById('desktop-review-user-8');
+
     expect(scroll.mock.contexts).toEqual([target]);
     expect(target).toHaveTextContent('review 202 8');
     expect(
@@ -101,6 +105,7 @@ it('expands and scrolls to the linked review', async () => {
 
 it('ignores a late response from the previous course', async () => {
   const first = Promise.withResolvers<GetCourseByIdPayload>();
+
   vi.spyOn(api, 'getCourseById')
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce(payload('252'));
@@ -120,10 +125,13 @@ it('retries failed requests and shows missing courses as 404', async () => {
   vi.spyOn(api, 'getCourseById')
     .mockRejectedValueOnce(new Error('foo'))
     .mockResolvedValueOnce(null);
+
   renderCourse();
+
   await userEvent.click(
     await screen.findByRole('button', { name: 'Try again' })
   );
+
   expect(
     await screen.findByRole('heading', { name: '404' })
   ).toBeInTheDocument();
