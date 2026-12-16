@@ -1,9 +1,11 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
-import type { Review } from '../lib/types';
+import { InteractionKind, type Review } from '../lib/types';
+import { AuthContext } from '../providers/auth-provider';
 import { renderWithRouter } from '../testing/router-wrapper';
 import { CourseReview, ReviewAttachment } from './course-review';
 
@@ -11,10 +13,6 @@ const toastPromiseMock = vi.hoisted(() =>
   vi.fn((promise: Promise<unknown>) => promise)
 );
 const toastErrorMock = vi.hoisted(() => vi.fn());
-
-vi.mock('../hooks/use-auth', () => ({
-  useAuth: () => null,
-}));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -80,6 +78,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   writeTextMock.mockReset();
   toastPromiseMock.mockClear();
   toastErrorMock.mockClear();
@@ -88,6 +87,52 @@ afterEach(() => {
 });
 
 describe('CourseReview', () => {
+  it('changes and removes a vote while preserving the score on failure', async () => {
+    const client = new QueryClient();
+    const updateLikes = vi.fn();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response())
+      .mockResolvedValueOnce(new Response());
+    vi.stubGlobal('fetch', fetch);
+    const { courseId, userId } = baseReview;
+    const renderVote = (kind: InteractionKind, likes: number) => (
+      <QueryClientProvider client={client}>
+        <AuthContext.Provider value={{ id: 'foo', mail: 'bar' }}>
+          <CourseReview
+            canModify={false}
+            handleDelete={vi.fn()}
+            openEditReview={vi.fn()}
+            review={{ ...baseReview, likes }}
+            interactions={[{ courseId, userId, referrer: 'foo', kind }]}
+            updateLikes={updateLikes}
+          />
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = renderWithRouter(renderVote(InteractionKind.Like, 1));
+    const dislike = screen.getByRole('button', { name: 'Dislike review' });
+
+    await userEvent.click(dislike);
+    await waitFor(() => expect(toastErrorMock).toHaveBeenCalledOnce());
+    expect(updateLikes).not.toHaveBeenCalled();
+
+    await userEvent.click(dislike);
+    await waitFor(() => expect(updateLikes).toHaveBeenCalledWith(-1));
+
+    rerender(renderVote(InteractionKind.Dislike, -1));
+    expect(dislike).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(dislike);
+    await waitFor(() => expect(updateLikes.mock.calls).toEqual([[-1], [0]]));
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['/api/interactions', 'POST'],
+      ['/api/interactions', 'POST'],
+      ['/api/interactions', 'DELETE'],
+    ]);
+  });
+
   it('applies anchor id to wrapper when provided', () => {
     const { container } = renderWithRouter(
       <CourseReview
