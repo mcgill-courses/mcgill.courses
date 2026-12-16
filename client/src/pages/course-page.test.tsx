@@ -70,6 +70,35 @@ const renderCourse = (path = '/course/comp-202') => {
   return router;
 };
 
+const mockReviewRetry = (count: number) => {
+  vi.spyOn(auth, 'useAuth').mockReturnValue({
+    id: 'user-0',
+    mail: 'foo@bar.ca',
+  });
+
+  const course = vi
+    .spyOn(api, 'getCourseById')
+    .mockResolvedValue(payload('202', count));
+
+  vi.spyOn(api, 'getSubscription').mockResolvedValue(null);
+  vi.spyOn(api, 'getUserInteractionsForCourse').mockResolvedValue({
+    course_id: 'COMP202',
+    referrer: 'user-0',
+    interactions: [],
+  });
+
+  const error = vi.spyOn(toast, 'error');
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response())
+  );
+
+  return { course, error };
+};
+
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
@@ -192,26 +221,7 @@ it('retries failed requests and shows missing courses as 404', async () => {
 
 it('retains a failed review draft and refreshes the course after retrying', async () => {
   const user = userEvent.setup();
-
-  vi.spyOn(auth, 'useAuth').mockReturnValue({ id: 'foo', mail: 'foo@bar.ca' });
-  const course = vi
-    .spyOn(api, 'getCourseById')
-    .mockResolvedValue(payload('202', 0));
-  vi.spyOn(api, 'getSubscription').mockResolvedValue(null);
-  vi.spyOn(api, 'getUserInteractionsForCourse').mockResolvedValue({
-    course_id: 'COMP202',
-    referrer: 'foo',
-    interactions: [],
-  });
-
-  const error = vi.spyOn(toast, 'error');
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 500 }))
-      .mockResolvedValueOnce(new Response())
-  );
+  const { course, error } = mockReviewRetry(0);
 
   const draft = JSON.stringify({
     content: 'foo',
@@ -246,4 +256,35 @@ it('retains a failed review draft and refreshes the course after retrying', asyn
 
   expect(localStorage.getItem('COMP202')).toBeNull();
   expect(course).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the delete dialog open until the review is removed', async () => {
+  const user = userEvent.setup();
+  const { course, error } = mockReviewRetry(1);
+
+  renderCourse();
+
+  const [remove] = await screen.findAllByRole('button', {
+    name: 'Delete Review',
+  });
+  await user.click(remove);
+
+  const confirm = await screen.findByRole('button', { name: 'Delete' });
+  await user.click(confirm);
+
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith('Failed to delete review')
+  );
+
+  await waitFor(() => expect(confirm).toBeEnabled());
+
+  expect(course).toHaveBeenCalledOnce();
+
+  course.mockResolvedValue(payload('202', 0));
+  await user.click(confirm);
+
+  await screen.findAllByRole('button', { name: 'Leave a review' });
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByText('review 202 0')).not.toBeInTheDocument();
 });
