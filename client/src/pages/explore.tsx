@@ -36,7 +36,9 @@ const orUndefined = (values: string[]) => (values.length ? values : undefined);
 export const Explore = () => {
   const [query, setQuery] = useState('');
   const [searchSelected, setSearchSelected] = useState(false);
+
   const debouncedQuery = useDebouncedValue(query, 250);
+
   const { selectedSubjects, selectedLevels, selectedTerms, sortBy } =
     useExploreFilterState();
 
@@ -73,6 +75,7 @@ export const Explore = () => {
 
   const courses = data?.pages.flatMap((page) => page.courses) ?? [];
   const courseCount = data?.pages[0].courseCount;
+
   const { sentinelRef } = useInfiniteScroll({
     dataLength: courses.length,
     hasMore: hasNextPage && !isFetching && status === 'success',
@@ -135,6 +138,7 @@ export const Explore = () => {
                 searchSelected={searchSelected}
                 setSearchSelected={setSearchSelected}
               />
+
               {status === 'pending' && (
                 <div className='mx-2'>
                   <Skeleton
@@ -144,6 +148,7 @@ export const Explore = () => {
                   />
                 </div>
               )}
+
               {courses.map((course) => (
                 <CourseCard
                   className='my-1.5'
@@ -152,11 +157,13 @@ export const Explore = () => {
                   query={debouncedQuery}
                 />
               ))}
+
               <div
                 ref={sentinelRef}
                 className='mt-4 text-center text-gray-500 dark:text-gray-400'
               >
                 {isFetchingNextPage && <Spinner />}
+
                 {status === 'error' && (
                   <QueryError
                     message='Failed to fetch courses.'
@@ -165,6 +172,7 @@ export const Explore = () => {
                     }
                   />
                 )}
+
                 {status === 'success' && !hasNextPage && (
                   <p>
                     {courses.length === 0

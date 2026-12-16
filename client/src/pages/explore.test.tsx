@@ -38,21 +38,26 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('keeps the first page when retrying the next page and stops on a short page', async () => {
   const user = userEvent.setup();
+
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(page(0, 20))
     .mockResolvedValueOnce(new Response(null, { status: 500 }))
     .mockResolvedValueOnce(page(20, 1));
+
   vi.stubGlobal('fetch', fetch);
+
   vi.stubGlobal(
     'IntersectionObserver',
     class {
       constructor(
         private notify: (entries: { isIntersecting: boolean }[]) => void
       ) {}
+
       observe() {
         this.notify([{ isIntersecting: true }]);
       }
+
       disconnect() {}
     }
   );
@@ -60,13 +65,19 @@ it('keeps the first page when retrying the next page and stops on a short page',
   renderExplore();
 
   await screen.findByRole('alert');
+
   expect(screen.getAllByRole('link')).toHaveLength(20);
+
   await user.click(screen.getByRole('button', { name: 'Try again' }));
+
   await screen.findByText('No more courses to show');
+
   expect(screen.getAllByRole('link')).toHaveLength(21);
+
   expect(
     fetch.mock.calls.map(([url]) => {
       const params = new URL(url, window.location.href).searchParams;
+
       return [params.get('offset'), params.get('with_course_count')];
     })
   ).toEqual([
@@ -78,14 +89,18 @@ it('keeps the first page when retrying the next page and stops on a short page',
 
 it('cancels the previous search and displays an empty result', async () => {
   const user = userEvent.setup();
+
   const fetch = vi
     .fn()
     .mockReturnValueOnce(new Promise(() => {}))
     .mockResolvedValueOnce(page(0, 0));
+
   vi.stubGlobal('fetch', fetch);
 
   renderExplore();
+
   await user.type(screen.getByRole('textbox'), 'foo');
+
   await screen.findByText('No courses match your search');
 
   expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
