@@ -32,10 +32,12 @@ import { NotFound } from './not-found';
 export const CoursePage = () => {
   const { id = '' } = useParams();
   const courseId = id.replace('-', '').toUpperCase();
+
   const { data, isPending, refetch } = useQuery(courseQuery(courseId));
 
   if (isPending) return <Loading />;
   if (data === null) return <NotFound />;
+
   if (data === undefined) {
     return (
       <Layout>
@@ -57,8 +59,10 @@ const CourseDetails = ({
 }: GetCourseByIdPayload) => {
   const user = useAuth();
   const queryClient = useQueryClient();
+
   const course = useMemo(() => {
     const terms = getCurrentTerms();
+
     return {
       ...rawCourse,
       terms: rawCourse.terms.filter((term) => terms.includes(term)),
@@ -76,6 +80,7 @@ const CourseDetails = ({
   );
   const [showAllReviews, setShowAllReviews] = useState(false);
   const [filters, setFilters] = useState(defaultReviewFilters);
+
   const showingReviews = useMemo(
     () => filterReviews(allReviews, filters),
     [allReviews, filters]
@@ -87,15 +92,18 @@ const CourseDetails = ({
 
   useEffect(() => {
     if (!reviewId || lastScrollTarget.current === reviewId) return;
+
     const desktop = window.matchMedia('(min-width: 1024px)').matches;
     const elementId = `${desktop ? 'desktop' : 'mobile'}-review-${reviewId}`;
     const element = document.getElementById(elementId);
+
     if (!element) {
       if (
         !showAllReviews &&
         allReviews.some((review) => review.userId === reviewId)
       )
         setShowAllReviews(true);
+
       return;
     }
 
@@ -110,7 +118,9 @@ const CourseDetails = ({
 
   useEffect(() => {
     if (!highlightedReviewId) return;
+
     const timeout = window.setTimeout(() => setHighlightedReviewId(null), 1600);
+
     return () => window.clearTimeout(timeout);
   }, [highlightedReviewId]);
 
@@ -151,6 +161,7 @@ const CourseDetails = ({
           ),
         }
     );
+
     return queryClient.invalidateQueries({
       queryKey: interactionsQuery.queryKey,
     });
