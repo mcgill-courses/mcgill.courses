@@ -19,9 +19,11 @@ type Params = Record<string, string | number | boolean | undefined>;
 
 const buildQuery = (path: string, params: Params) => {
   const query = new URLSearchParams();
+
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
+
   return query.size ? `${path}?${query}` : path;
 };
 
@@ -31,6 +33,7 @@ const checked = (response: Response, endpoint: string) => {
       `request to ${endpoint} failed with status ${response.status}`
     );
   }
+
   return response;
 };
 
@@ -47,6 +50,7 @@ const write = async (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+
   return checked(response, endpoint);
 };
 
@@ -116,27 +120,15 @@ export const api = {
   },
 
   async addReview(values: AddOrUpdateReviewBody): Promise<Response> {
-    return fetch(prefix + '/reviews', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
-    });
+    return write('POST', '/reviews', values);
   },
 
   async updateReview(values: AddOrUpdateReviewBody): Promise<Response> {
-    return fetch(prefix + '/reviews', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
-    });
+    return write('PUT', '/reviews', values);
   },
 
   async deleteReview(courseId: string): Promise<Response> {
-    return fetch(prefix + '/reviews', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ course_id: courseId }),
-    });
+    return write('DELETE', '/reviews', { course_id: courseId });
   },
 
   async getInteractions(
@@ -224,8 +216,11 @@ export const api = {
       with_averages: params?.withAverages ?? true,
       with_reviews: params?.withReviews ?? true,
     });
+
     const response = await fetch(prefix + endpoint, { signal });
+
     if (response.status === 404) return null;
+
     return checked(response, endpoint).json();
   },
 
