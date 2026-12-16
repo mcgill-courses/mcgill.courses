@@ -32,6 +32,10 @@ RUN cargo chef cook --release --recipe-path recipe.json
 COPY . .
 RUN cargo build --release
 
+RUN latest="$(printf '%s\n' seed/courses-????-????.json | sort | tail -n 1)" \
+  && mkdir /seed \
+  && cp "$latest" seed/course-averages.json /seed/
+
 FROM debian:trixie-slim
 
 RUN apt-get update \
@@ -41,7 +45,7 @@ RUN apt-get update \
 RUN useradd --system --no-create-home app
 
 COPY --from=build /app/client/dist assets
-COPY --from=server /usr/src/app/seed seed
+COPY --from=server /seed seed
 COPY --from=server /usr/src/app/.well-known .well-known
 COPY --from=server /usr/src/app/target/release/server /usr/local/bin
 

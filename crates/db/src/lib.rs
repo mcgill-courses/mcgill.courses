@@ -15,19 +15,16 @@ use {
     options::{ClientOptions, IndexOptions},
     results::{CreateIndexResult, DeleteResult, InsertOneResult, UpdateResult},
   },
-  serde::{Deserialize, Serialize, de::DeserializeOwned},
-  serde_json::{Deserializer, Value},
+  serde::{Serialize, de::DeserializeOwned},
   std::{
     collections::HashSet,
     env, fs,
-    fs::File,
-    io::{BufRead, BufReader},
     num::TryFromIntError,
     path::{Path, PathBuf},
     sync::LazyLock,
   },
   tokio::task::JoinError,
-  tracing::{info, warn},
+  tracing::info,
   {initializer::Initializer, seed::Seed, str_ext::StrExt, utils::*},
 };
 

@@ -45,7 +45,7 @@ impl Db {
   }
 
   pub async fn initialize(&self, options: InitializeOptions) -> Result {
-    Initializer::new(self.clone(), options)?.run().await
+    Initializer::new(self.clone(), options).run().await
   }
 
   pub async fn courses(
@@ -1315,11 +1315,18 @@ mod tests {
 
     let tempdir = TempDir::with_prefix(&db_name).unwrap();
 
-    let source = tempdir.path().join("courses.json");
+    let source = tempdir.path().to_path_buf();
 
-    fs::write(&source, get_content("before_update.json")).unwrap();
+    fs::write(
+      source.join("bar"),
+      serde_json::to_vec(&[Course::default()]).unwrap(),
+    )
+    .unwrap();
+
+    fs::write(source.join("foo"), get_content("before_update.json")).unwrap();
 
     db.initialize(InitializeOptions {
+      latest_courses: true,
       multithreaded: true,
       source,
       ..Default::default()

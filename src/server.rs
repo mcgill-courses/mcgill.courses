@@ -42,48 +42,33 @@ impl Server {
     let db = Arc::new(Db::connect(&self.db_name).await?);
 
     if self.initialize {
-      let source_hash = self.source.hash()?;
+      let db = db.clone();
 
-      let client = if env::var("ENV").is_ok_and(|env| env == "production") {
-        Some(S3Client::new(
-          &aws_config::defaults(BehaviorVersion::latest())
+      let options = InitializeOptions {
+        latest_courses: self.latest_courses,
+        multithreaded: self.multithreaded,
+        skip_courses: self.skip_courses,
+        skip_reviews: self.skip_reviews,
+        source: self.source,
+      };
+
+      tokio::spawn(async move {
+        let result = if env::var("ENV").is_ok_and(|env| env == "production") {
+          let config = aws_config::defaults(BehaviorVersion::latest())
             .region(Region::new("us-east-1"))
             .load()
-            .await,
-        ))
-      } else {
-        None
-      };
+            .await;
 
-      let prev_hash = match client {
-        Some(ref client) => client.get("mcgill.courses", "source-hash").await?,
-        None => None,
-      };
-
-      if Some(&source_hash) != prev_hash.as_ref() {
-        let clone = db.clone();
-
-        if let Some(client) = client {
-          client
-            .put("mcgill.courses", "source-hash", source_hash)
-            .await?;
-        }
-
-        tokio::spawn(async move {
-          if let Err(error) = clone
-            .initialize(InitializeOptions {
-              latest_courses: self.latest_courses,
-              multithreaded: self.multithreaded,
-              skip_courses: self.skip_courses,
-              skip_reviews: self.skip_reviews,
-              source: self.source,
-            })
+          Self::initialize_if_changed(&db, options, &S3Client::new(&config))
             .await
-          {
-            error!("error: {error}");
-          }
-        });
-      }
+        } else {
+          db.initialize(options).await.map_err(Error::from)
+        };
+
+        if let Err(error) = result {
+          error!("error: {error}");
+        }
+      });
     }
 
     let assets = self.asset_dir.as_ref().map(|asset_dir| Assets {
@@ -128,6 +113,31 @@ impl Server {
     .await?;
 
     Ok(())
+  }
+
+  async fn initialize_if_changed(
+    db: &Db,
+    options: InitializeOptions,
+    client: &impl Object,
+  ) -> Result {
+    const BUCKET: &str = "mcgill.courses";
+    const KEY: &str = "source-hash";
+
+    let hash = options.source.hash()?;
+
+    let previous = client.get(BUCKET, KEY).await?;
+
+    if previous.as_ref() == Some(&hash) {
+      return Ok(());
+    }
+
+    if previous.is_some() {
+      client.put(BUCKET, KEY, Vec::new()).await?;
+    }
+
+    db.initialize(options).await?;
+
+    client.put(BUCKET, KEY, hash).await
   }
 
   async fn app(config: AppConfig<'_>) -> Result<Router> {
@@ -389,8 +399,12 @@ mod tests {
     serde_json::json,
     std::{
       collections::HashSet,
-      sync::atomic::{AtomicUsize, Ordering},
+      sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+      },
     },
+    tempfile::tempdir,
     tower::{Service, ServiceExt},
   };
 
@@ -496,6 +510,58 @@ mod tests {
       )
       .unwrap()
     }
+  }
+
+  #[tokio::test]
+  async fn source_hash_is_saved_only_after_successful_seeding() {
+    struct Store(Mutex<Vec<u8>>);
+
+    #[async_trait]
+    impl Object for Store {
+      async fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>> {
+        Ok(Some(self.0.lock().unwrap().clone()))
+      }
+
+      async fn put(&self, _: &str, _: &str, value: Vec<u8>) -> Result {
+        *self.0.lock().unwrap() = value;
+
+        Ok(())
+      }
+    }
+
+    let TestContext { db, .. } = TestContext::new().await;
+
+    let directory = tempdir().unwrap();
+
+    let source = directory.path().join("foo");
+
+    let store = Store(Mutex::new(vec![1]));
+
+    let initialize = || {
+      Server::initialize_if_changed(
+        &db,
+        InitializeOptions {
+          source: source.clone(),
+          ..Default::default()
+        },
+        &store,
+      )
+    };
+
+    fs::write(&source, "[{}]").unwrap();
+
+    assert_eq!(
+      initialize().await.unwrap_err().to_string(),
+      format!("invalid seed file: {}", source.display())
+    );
+
+    assert_eq!(*store.0.lock().unwrap(), Vec::<u8>::new());
+
+    fs::write(&source, "[]").unwrap();
+
+    initialize().await.unwrap();
+
+    assert_eq!(*store.0.lock().unwrap(), source.hash().unwrap());
   }
 
   #[cfg(not(feature = "e2e"))]

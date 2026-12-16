@@ -6,33 +6,33 @@ pub(crate) trait Hash {
 
 impl Hash for PathBuf {
   fn hash(&self) -> Result<Vec<u8>> {
+    if !self.is_file() && !self.is_dir() {
+      return Err(Error::Internal(anyhow!(
+        "{} is neither a file nor a directory",
+        self.display()
+      )));
+    }
+
     let mut hasher = Sha256::new();
+    let mut buffer = [0; 8192];
 
-    let read = |path: &PathBuf| -> Result<Vec<u8>> {
-      let mut file = File::open(path)?;
-      let mut buffer = Vec::new();
-      file.read_to_end(&mut buffer)?;
-      Ok(buffer)
-    };
+    for entry in WalkDir::new(self).sort_by_file_name() {
+      let entry = entry?;
 
-    match (self.is_dir(), self.is_file()) {
-      (true, false) => {
-        for entry in WalkDir::new(self)
-          .into_iter()
-          .filter_map(|e| e.ok())
-          .filter(|e| e.file_type().is_file())
-        {
-          hasher.update(read(&entry.path().to_path_buf())?);
+      if !entry.file_type().is_file() {
+        continue;
+      }
+
+      let mut file = File::open(entry.path())?;
+
+      loop {
+        let n = file.read(&mut buffer)?;
+
+        if n == 0 {
+          break;
         }
-      }
-      (false, true) => {
-        hasher.update(read(self)?);
-      }
-      _ => {
-        return Err(Error::Internal(anyhow!(
-          "{} is neither a file nor a directory",
-          self.display()
-        )));
+
+        hasher.update(&buffer[..n]);
       }
     }
 

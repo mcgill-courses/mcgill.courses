@@ -3,26 +3,49 @@ use super::*;
 #[derive(Debug)]
 pub(crate) struct Initializer {
   db: Db,
-  multithreaded: bool,
-  seeds: Vec<Seed>,
+  options: InitializeOptions,
 }
 
 impl Initializer {
   const COURSE_COLLECTION: &'static str = "courses";
   const INSTRUCTOR_COLLECTION: &'static str = "instructors";
 
-  pub(crate) fn new(db: Db, options: InitializeOptions) -> Result<Self> {
-    Ok(Self {
-      db,
-      multithreaded: options.multithreaded,
-      seeds: Seed::collect(&options)?,
-    })
+  pub(crate) fn new(db: Db, options: InitializeOptions) -> Self {
+    Self { db, options }
   }
 
   pub(crate) async fn run(&self) -> Result {
     self.index().await?;
+    self.seed().await?;
+    Ok(())
+  }
 
-    self.seed().await
+  fn collect(&self) -> Result<Vec<(PathBuf, Seed)>> {
+    let paths = if self.options.source.is_file() {
+      vec![self.options.source.clone()]
+    } else {
+      fs::read_dir(&self.options.source)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()?
+    };
+
+    let mut seeds = Vec::new();
+
+    for path in paths.into_iter().sorted() {
+      let seed = Seed::read(&path)?;
+
+      match seed {
+        Seed::Courses(_) if self.options.skip_courses => continue,
+        Seed::Reviews(_) if self.options.skip_reviews => continue,
+        Seed::Courses(_) if self.options.latest_courses => {
+          seeds.retain(|(_, seed)| !matches!(seed, Seed::Courses(_)));
+          seeds.insert(0, (path, seed));
+        }
+        _ => seeds.push((path, seed)),
+      }
+    }
+
+    Ok(seeds)
   }
 
   async fn index(&self) -> Result {
@@ -70,19 +93,15 @@ impl Initializer {
   }
 
   async fn populate<
-    Item: DeserializeOwned + Send,
+    Item: Send,
     Fut: Future<Output = Result> + Send + 'static,
     F: Fn(Db, Item) -> Fut,
   >(
     &self,
-    path: &Path,
+    items: Vec<Item>,
     runner: F,
   ) -> Result {
-    let reader = BufReader::new(File::open(path)?);
-
-    let items = serde_json::from_reader::<_, Vec<Item>>(reader)?;
-
-    if self.multithreaded {
+    if self.options.multithreaded {
       let tasks = items
         .into_iter()
         .map(|item| tokio::task::spawn(runner(self.db.clone(), item)));
@@ -103,24 +122,25 @@ impl Initializer {
   async fn seed(&self) -> Result {
     info!("Seeding the database...");
 
-    for seed in &self.seeds {
+    for (path, seed) in self.collect()? {
       match seed {
-        Seed::CourseAverages(path) => {
+        Seed::CourseAverages(course_averages) => {
           info!("Seeding course averages from {}...", path.display());
 
-          let runner = |db: Db, average| async move {
-            db.add_course_average(average).await
+          let runner = |db: Db, item: CourseAverage| async move {
+            db.add_course_average(item).await?;
+            Ok(())
           };
 
-          self.populate(path, runner).await?;
+          self.populate(course_averages, runner).await?;
         }
-        Seed::Courses(path) => {
+        Seed::Courses(courses) => {
           info!("Seeding courses from {}...", path.display());
 
-          let runner = |db: Db, course: Course| async move {
-            let instructors = course.instructors.clone();
+          let runner = |db: Db, item: Course| async move {
+            let instructors = item.instructors.clone();
 
-            db.add_course(course).await?;
+            db.add_course(item).await?;
 
             for instructor in instructors {
               db.add_instructor(instructor).await?;
@@ -129,19 +149,19 @@ impl Initializer {
             Ok(())
           };
 
-          self.populate(path, runner).await?;
+          self.populate(courses, runner).await?;
         }
-        Seed::Reviews(path) => {
+        Seed::Reviews(reviews) => {
           info!("Seeding reviews from {}...", path.display());
 
-          let runner = |db: Db, review| async move {
-            match db.add_review(review).await {
+          let runner = |db: Db, item: Review| async move {
+            match db.add_review(item).await {
               Ok(()) | Err(Error::ReviewAlreadyExists) => Ok(()),
               Err(error) => Err(error),
             }
           };
 
-          self.populate(path, runner).await?;
+          self.populate(reviews, runner).await?;
         }
       }
     }
