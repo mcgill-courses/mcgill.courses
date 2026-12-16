@@ -6,8 +6,6 @@ use {
     documentation::Documentation,
     error::Error,
     options::Options,
-    seeder::Seeder,
-    server::Server,
     session_store::MongodbSessionStore,
     state::State,
     subcommand::Subcommand,
@@ -111,8 +109,6 @@ mod notifications;
 mod options;
 mod reviews;
 mod search;
-mod seeder;
-mod server;
 mod session_store;
 mod state;
 mod subcommand;

@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Args, Debug)]
-pub(crate) struct Seeder {
+pub(crate) struct Seed {
   #[arg(long, help = "Seed latest courses only")]
   latest_courses: bool,
   #[arg(long, help = "Enable multithreaded seeding")]
@@ -14,8 +14,10 @@ pub(crate) struct Seeder {
   source: PathBuf,
 }
 
-impl Seeder {
-  pub(crate) async fn run(self, db: Db) -> Result {
+impl Seed {
+  pub(crate) async fn run(self, options: Options) -> Result {
+    let db = Db::connect(&options.db_name).await?;
+
     db.initialize(InitializeOptions {
       latest_courses: self.latest_courses,
       multithreaded: self.multithreaded,

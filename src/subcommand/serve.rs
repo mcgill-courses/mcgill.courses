@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Args, Debug)]
-pub(crate) struct Server {
+pub(crate) struct Serve {
   #[arg(long, help = "Directory to serve assets from")]
   asset_dir: Option<PathBuf>,
   #[arg(long, default_value = "8000", help = "Port to listen on")]
@@ -19,8 +19,10 @@ struct AppConfig<'a> {
   session_store: MongodbSessionStore,
 }
 
-impl Server {
-  pub(crate) async fn run(self, db: Db) -> Result {
+impl Serve {
+  pub(crate) async fn run(self, options: Options) -> Result {
+    let db = Db::connect(&options.db_name).await?;
+
     let addr = SocketAddr::from(([0, 0, 0, 0], self.port));
 
     info!("Listening on port: {}", addr.port());
@@ -380,7 +382,7 @@ mod tests {
       .await
       .unwrap();
 
-      let app = Server::app(AppConfig {
+      let app = Serve::app(AppConfig {
         allowed_origins: vec![HeaderValue::from_static("https://foo.com")],
         assets: None,
         #[cfg(feature = "e2e")]
@@ -3594,7 +3596,7 @@ mod tests {
       db, session_store, ..
     } = TestContext::new().await;
 
-    let app = Server::app(AppConfig {
+    let app = Serve::app(AppConfig {
       allowed_origins: Vec::new(),
       assets: None,
       #[cfg(feature = "e2e")]
