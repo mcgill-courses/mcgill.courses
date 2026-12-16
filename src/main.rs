@@ -6,6 +6,7 @@ use {
     documentation::Documentation,
     error::Error,
     options::Options,
+    server::Server,
     session_store::MongodbSessionStore,
     state::State,
     subcommand::Subcommand,
@@ -109,6 +110,7 @@ mod notifications;
 mod options;
 mod reviews;
 mod search;
+mod server;
 mod session_store;
 mod state;
 mod subcommand;
