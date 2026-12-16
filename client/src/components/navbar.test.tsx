@@ -1,14 +1,14 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { env } from '../lib/env';
+import QueryProvider from '../providers/query-provider';
 import { Navbar } from './navbar';
 
 const getNotificationsMock = vi.hoisted(() => vi.fn());
 const useAuthMock = vi.hoisted(() => vi.fn());
-const notificationRenderMock = vi.hoisted(() => vi.fn());
 const sideNavRenderMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../lib/api', () => ({
@@ -59,22 +59,6 @@ vi.mock('./logo', () => ({
   ),
 }));
 
-vi.mock('./notification-dropdown', () => ({
-  NotificationDropdown: (props: {
-    notifications: any[];
-    setNotifications: (notifications: any[]) => void;
-  }) => {
-    notificationRenderMock(props);
-    return (
-      <button
-        data-testid='notification-dropdown'
-        data-count={props.notifications.length}
-        onClick={() => props.setNotifications(props.notifications)}
-      />
-    );
-  },
-}));
-
 vi.mock('./profile-dropdown', () => ({
   ProfileDropdown: () => <div data-testid='profile-dropdown' />,
 }));
@@ -111,14 +95,15 @@ describe('Navbar', () => {
     Object.assign(env, { VITE_API_URL: originalApiUrl });
     useAuthMock.mockReset();
     getNotificationsMock.mockReset();
-    notificationRenderMock.mockReset();
     sideNavRenderMock.mockReset();
   });
 
   const renderNavbar = (initialPath: string) =>
     render(
       <MemoryRouter initialEntries={[initialPath]}>
-        <Navbar />
+        <QueryProvider>
+          <Navbar />
+        </QueryProvider>
       </MemoryRouter>
     );
 
@@ -170,38 +155,16 @@ describe('Navbar', () => {
 
     useAuthMock.mockReturnValue({ id: 'user-1' });
 
-    getNotificationsMock.mockResolvedValue([
-      {
-        review: {
-          courseId: 'COMP202',
-          userId: 'user-1',
-          timestamp: '1700000000000',
-          content: 'New review',
-          difficulty: 3,
-          instructors: ['Instructor'],
-          likes: 0,
-          rating: 4,
-        },
-        seen: false,
-        userId: 'user-1',
-      },
-    ]);
-
+    getNotificationsMock.mockResolvedValue([]);
     const user = userEvent.setup();
 
     renderNavbar('/explore');
 
-    await waitFor(() => expect(getNotificationsMock).toHaveBeenCalled());
-
+    expect(getNotificationsMock).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('course-search')).toBeInTheDocument();
-
-    await waitFor(() => {
-      const dropdowns = screen.getAllByTestId('notification-dropdown');
-      expect(dropdowns).toHaveLength(2);
-      dropdowns.forEach((dropdown) =>
-        expect(dropdown).toHaveAttribute('data-count', '1')
-      );
-    });
+    expect(
+      screen.getByRole('button', { name: 'Notifications' })
+    ).toBeInTheDocument();
 
     expect(screen.getByTestId('profile-dropdown')).toBeInTheDocument();
 
