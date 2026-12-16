@@ -7,6 +7,7 @@ import {
   courseQuery,
   scheduleCourseQuery,
 } from './queries';
+import { InteractionKind } from './types';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -57,4 +58,69 @@ it('encodes filters and rejects unsuccessful writes', async () => {
   await expect(api.addSubscription('foo')).rejects.toThrow(
     'request to /subscriptions failed with status 500'
   );
+});
+
+it('forwards cancellation and encodes request parameters', async () => {
+  const { signal } = new AbortController();
+  const fetch = vi.fn(async () => Response.json(null));
+  vi.stubGlobal('fetch', fetch);
+
+  await api.getCourseAverages('foo', signal);
+  await api.getSubscription('foo/bar', signal);
+  await api.getSubscriptions(signal);
+  await api.getReviews(
+    { instructorName: 'foo & bar', offset: 0, sorted: false },
+    signal
+  );
+  await api.getLikedReviews(signal);
+  await api.getInteractions('foo', 'bar', signal);
+  await api.getNotifications(signal);
+  await api.search('foo+bar', signal);
+  await api.getInstructor('foo bar', signal);
+  await api.getUser(signal);
+
+  expect(fetch.mock.calls).toEqual(
+    [
+      '/course-averages?course_id=foo',
+      '/subscriptions/foo%2Fbar',
+      '/subscriptions',
+      '/reviews?instructor_name=foo+%26+bar&offset=0&sorted=false',
+      '/reviews/liked',
+      '/interactions?course_id=foo&user_id=bar',
+      '/notifications',
+      '/search?query=foo%2Bbar',
+      '/instructors/foo%20bar',
+      '/user',
+    ].map((path) => ['/api' + path, { signal }])
+  );
+});
+
+it('sends the target user and course with each mutation', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response());
+  vi.stubGlobal('fetch', fetch);
+
+  await api.removeSubscription('foo');
+  await api.addInteraction(InteractionKind.Like, 'foo', 'bar');
+  await api.removeInteraction('foo', 'bar');
+  await api.updateNotification('foo', 'bar', true);
+  await api.deleteNotification('foo', 'bar');
+
+  const target = { course_id: 'foo', user_id: 'bar' };
+  expect(
+    fetch.mock.calls.map(([url, init]) => [
+      url,
+      init?.method,
+      JSON.parse(String(init?.body)),
+    ])
+  ).toEqual([
+    ['/api/subscriptions', 'DELETE', { course_id: 'foo' }],
+    ['/api/interactions', 'POST', { ...target, kind: 'like' }],
+    ['/api/interactions', 'DELETE', target],
+    [
+      '/api/notifications',
+      'PUT',
+      { course_id: 'foo', creator_id: 'bar', seen: true },
+    ],
+    ['/api/notifications', 'DELETE', target],
+  ]);
 });
