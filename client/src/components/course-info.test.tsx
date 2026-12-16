@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import type { Mock } from 'vitest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
+import { vi } from 'vitest';
 
 import { api } from '../lib/api';
 import type { Review, User } from '../lib/types';
@@ -18,26 +18,6 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('./course-info-stats', () => ({
-  CourseInfoStats: ({
-    reviews,
-    className,
-  }: {
-    reviews: any[];
-    className?: string;
-  }) => (
-    <div data-testid='course-info-stats' className={className}>
-      stats-{reviews.length}
-    </div>
-  ),
-}));
-
-vi.mock('./course-terms', () => ({
-  CourseTerms: ({ course }: { course: { terms: string[] } }) => (
-    <div data-testid='course-terms'>{course.terms.join(', ')}</div>
-  ),
-}));
-
 vi.mock('../lib/api', () => ({
   api: {
     getSubscription: vi.fn(),
@@ -47,7 +27,7 @@ vi.mock('../lib/api', () => ({
 }));
 
 const baseCourse: Course = {
-  _id: 'COMP-202',
+  _id: 'COMP202',
   title: 'Software Design',
   credits: '3',
   subject: 'COMP',
@@ -88,8 +68,7 @@ const defaultUser: User = {
   mail: 'user@example.com',
 };
 
-const getSubscriptionMock = api.getSubscription as Mock;
-const removeSubscriptionMock = api.removeSubscription as Mock;
+const getSubscriptionMock = vi.mocked(api.getSubscription);
 
 type RenderOptions = {
   user?: User | undefined;
@@ -123,58 +102,71 @@ const renderCourseInfo = (options: RenderOptions = {}) => {
 
 describe('CourseInfo', () => {
   beforeEach(() => {
-    getSubscriptionMock.mockReset();
-    removeSubscriptionMock.mockReset();
+    vi.resetAllMocks();
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('renders subscribe icon when the user is not subscribed', async () => {
+  it('subscribes and invalidates the profile list', async () => {
     getSubscriptionMock.mockResolvedValue(null);
+    const { queryClient } = renderCourseInfo();
+    const key = ['subscriptions', defaultUser.id];
+    queryClient.setQueryData(key, []);
 
-    renderCourseInfo();
+    const subscribe = screen.getByRole('button', {
+      name: 'Subscribe to COMP 202',
+    });
+    await waitFor(() => expect(subscribe).toBeEnabled());
+    await userEvent.click(subscribe);
 
-    await waitFor(() =>
-      expect(getSubscriptionMock).toHaveBeenCalledWith(baseCourse._id)
-    );
-
-    expect(await screen.findByTestId('subscribe-icon')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Unsubscribe from COMP 202' })
+    ).toBeInTheDocument();
+    expect(api.addSubscription).toHaveBeenCalledWith(baseCourse._id);
+    expect(queryClient.getQueryData(key)).toEqual([
+      { courseId: baseCourse._id, userId: defaultUser.id },
+    ]);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     expect(screen.getByText('1 review')).toBeInTheDocument();
   });
 
-  it('renders unsubscribe icon when the user is subscribed', async () => {
+  it('unsubscribes and invalidates notifications', async () => {
     getSubscriptionMock.mockResolvedValue({
       courseId: baseCourse._id,
       userId: defaultUser.id,
     });
+    const { queryClient } = renderCourseInfo();
+    const key = ['notifications', defaultUser.id];
+    queryClient.setQueryData(key, []);
 
-    renderCourseInfo();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Unsubscribe from COMP 202' })
+    );
 
-    await waitFor(() => expect(getSubscriptionMock).toHaveBeenCalled());
-
-    expect(await screen.findByTestId('unsubscribe-icon')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Subscribe to COMP 202' })
+    ).toBeInTheDocument();
+    expect(api.removeSubscription).toHaveBeenCalledWith(baseCourse._id);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
-  it('unsubscribes the user when clicking the bell-off icon', async () => {
+  it('leaves the subscription intact when the mutation fails', async () => {
     getSubscriptionMock.mockResolvedValue({
       courseId: baseCourse._id,
       userId: defaultUser.id,
     });
-    removeSubscriptionMock.mockResolvedValue({});
+    vi.mocked(api.removeSubscription).mockRejectedValue(new Error('foo'));
 
     renderCourseInfo();
-
-    const unsubscribeIcon = await screen.findByTestId('unsubscribe-icon');
-    await userEvent.click(unsubscribeIcon);
+    const unsubscribe = await screen.findByRole('button', {
+      name: 'Unsubscribe from COMP 202',
+    });
+    await userEvent.click(unsubscribe);
 
     await waitFor(() =>
-      expect(removeSubscriptionMock).toHaveBeenCalledWith(baseCourse._id)
+      expect(toast.error).toHaveBeenCalledWith(
+        'Failed to unsubscribe from course COMP 202'
+      )
     );
-    await waitFor(() =>
-      expect(screen.queryByTestId('subscribe-icon')).not.toBeNull()
-    );
+    expect(unsubscribe).toBeEnabled();
   });
 
   it('does not fetch subscription when no user is authenticated', async () => {

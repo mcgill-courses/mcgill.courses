@@ -1,12 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { toast } from 'sonner';
 import { vi } from 'vitest';
-import type { Mock } from 'vitest';
 
 import { api } from '../lib/api';
-import type { Review, Subscription } from '../lib/types';
+import type { Review } from '../lib/types';
 import { Profile } from './profile';
 
 const createTestQueryClient = () =>
@@ -29,102 +28,12 @@ const renderProfile = () => {
   );
 };
 
-const courseReviewMock = vi.hoisted(() =>
-  vi.fn((props: any) => (
-    <div data-testid='profile-review' data-attachment={props.attachment} />
-  ))
-);
-
-vi.mock('../components/course-review', () => ({
-  CourseReview: courseReviewMock,
-  ReviewAttachment: {
-    ScrollButton: 'scrollButton',
-    CopyButton: 'copyButton',
-  },
-}));
-
 vi.mock('../components/layout', () => ({
   Layout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock('../components/jump-to-top-button', () => ({
-  JumpToTopButton: () => <div data-testid='jump-top' />,
-}));
-
-vi.mock('../components/ui/delete-button', () => ({
-  DeleteButton: () => <button type='button'>delete</button>,
-}));
-
-vi.mock('../components/ui/spinner', () => ({
-  Spinner: () => <div data-testid='spinner' />,
-}));
-
-vi.mock('./loading', () => ({
-  Loading: () => <div data-testid='loading' />,
-}));
-
-vi.mock('react-helmet-async', () => ({
-  Helmet: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  HelmetProvider: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  ),
-}));
-
 vi.mock('../hooks/use-auth', () => ({
-  useAuth: () => ({ id: 'user-1', email: 'user@example.com' }),
-}));
-
-vi.mock('sonner', () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-  },
-}));
-
-const toastErrorMock = toast.error as Mock;
-const toastSuccessMock = toast.success as Mock;
-
-const mockTab = vi.hoisted(() =>
-  Object.assign(
-    ({
-      children,
-      onClick,
-    }: {
-      children: React.ReactNode;
-      onClick?: () => void;
-    }) => {
-      const childContent =
-        typeof children === 'function'
-          ? (children as (args: { selected: boolean }) => React.ReactNode)({
-              selected: true,
-            })
-          : children;
-
-      return (
-        <button type='button' onClick={onClick}>
-          {childContent}
-        </button>
-      );
-    },
-    {
-      Group: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-      ),
-      List: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-      ),
-      Panels: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-      ),
-      Panel: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-      ),
-    }
-  )
-);
-
-vi.mock('@headlessui/react', () => ({
-  Tab: mockTab,
+  useAuth: () => ({ id: 'user-1', mail: 'user@example.com' }),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -132,240 +41,81 @@ vi.mock('../lib/api', () => ({
     getReviews: vi.fn(),
     getLikedReviews: vi.fn(),
     getSubscriptions: vi.fn(),
-    removeSubscription: vi.fn(),
   },
 }));
 
-const getReviewsMock = api.getReviews as Mock;
-const getLikedReviewsMock = api.getLikedReviews as Mock;
-const getSubscriptionsMock = api.getSubscriptions as Mock;
-const removeSubscriptionMock = api.removeSubscription as Mock;
+const review: Review = {
+  content: 'foo',
+  courseId: 'COMP202',
+  difficulty: 2,
+  instructors: ['bar'],
+  likes: 0,
+  rating: 5,
+  timestamp: '1700000000000',
+  userId: 'user-1',
+};
 
 describe('Profile page', () => {
   beforeEach(() => {
-    courseReviewMock.mockClear();
-    getReviewsMock.mockReset();
-    getLikedReviewsMock.mockReset();
-    getSubscriptionsMock.mockReset();
-    removeSubscriptionMock.mockReset();
-    toastErrorMock.mockClear();
-    toastSuccessMock.mockClear();
-
-    Object.defineProperty(window, 'localStorage', {
-      value: {
-        getItem: vi.fn(() => null),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn(),
-      },
-      writable: true,
-    });
+    localStorage.clear();
+    vi.resetAllMocks();
+    vi.mocked(api.getReviews).mockResolvedValue({ reviews: [] });
+    vi.mocked(api.getLikedReviews).mockResolvedValue({ reviews: [] });
+    vi.mocked(api.getSubscriptions).mockResolvedValue([]);
   });
 
-  it('renders user reviews with scroll attachments', async () => {
-    const reviews: Review[] = [
-      {
-        content: 'User review',
-        courseId: 'COMP202',
-        difficulty: 2,
-        instructors: ['Instructor'],
-        likes: 0,
-        rating: 5,
-        timestamp: '1700000000000',
-        userId: 'user-1',
-      },
-    ];
-
-    const likedReviews: Review[] = [
-      {
-        content: 'Liked review',
-        courseId: 'COMP303',
-        difficulty: 4,
-        instructors: ['Instructor'],
-        likes: 2,
-        rating: 4,
-        timestamp: '1700000001000',
-        userId: 'user-2',
-      },
-    ];
-
-    const subscriptions: Subscription[] = [
-      {
-        courseId: 'COMP202',
-        userId: 'user-1',
-      },
-    ];
-
-    getReviewsMock.mockResolvedValue({ reviews });
-    getLikedReviewsMock.mockResolvedValue({ reviews: likedReviews });
-    getSubscriptionsMock.mockResolvedValue(subscriptions);
+  it('renders a link to the review and counts likes', async () => {
+    vi.mocked(api.getReviews).mockResolvedValue({ reviews: [review] });
+    vi.mocked(api.getLikedReviews).mockResolvedValue({ reviews: [review] });
 
     renderProfile();
 
-    await waitFor(() => expect(courseReviewMock).toHaveBeenCalled());
+    expect(
+      await screen.findByRole('link', {
+        name: 'Open COMP202 and scroll to this review',
+      })
+    ).toHaveAttribute('href', '/course/comp-202?review=user-1');
+    expect(screen.getByRole('tab', { name: 'Likes 1' })).toBeInTheDocument();
+  });
 
-    const attachments = courseReviewMock.mock.calls.map(
-      ([props]) => props.attachment
+  it('keeps the other tabs available while loading', async () => {
+    vi.mocked(api.getReviews).mockReturnValue(new Promise(() => {}));
+
+    renderProfile();
+
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Likes 0' }));
+    expect(
+      await screen.findByText('No liked reviews yet.')
+    ).toBeInTheDocument();
+    expect(localStorage.getItem('selectedTabIndex')).toBe('1');
+  });
+
+  it('retries only the failed query', async () => {
+    vi.mocked(api.getReviews).mockRejectedValueOnce(new Error('foo'));
+
+    renderProfile();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to fetch your reviews'
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(attachments.length).toBe(1);
-    expect(attachments).toEqual(['scrollButton']);
+    expect(await screen.findByText('No reviews yet.')).toBeInTheDocument();
+    expect(api.getLikedReviews).toHaveBeenCalledTimes(1);
+    expect(api.getSubscriptions).toHaveBeenCalledTimes(1);
   });
 
-  it('shows loading state while data is being fetched', async () => {
-    getReviewsMock.mockReturnValue(new Promise(() => {}));
-    getLikedReviewsMock.mockReturnValue(new Promise(() => {}));
-    getSubscriptionsMock.mockReturnValue(new Promise(() => {}));
+  it('restores the selected tab', async () => {
+    localStorage.setItem('selectedTabIndex', '2');
 
     renderProfile();
 
-    expect(screen.getByTestId('loading')).toBeInTheDocument();
-  });
-
-  it('shows error toast when fetching reviews fails', async () => {
-    getReviewsMock.mockRejectedValue(new Error('Failed to fetch'));
-    getLikedReviewsMock.mockResolvedValue({ reviews: [] });
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        'An error occurred while fetching your reviews, please try again later'
-      );
-    });
-  });
-
-  it('shows error toast when fetching liked reviews fails', async () => {
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockRejectedValue(new Error('Failed to fetch'));
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        'An error occurred while fetching your liked reviews, please try again later'
-      );
-    });
-  });
-
-  it('shows error toast when fetching subscriptions fails', async () => {
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockResolvedValue({ reviews: [] });
-    getSubscriptionsMock.mockRejectedValue(new Error('Failed to fetch'));
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        'An error occurred while fetching your subscriptions, please try again later'
-      );
-    });
-  });
-
-  it('renders empty state when user has no reviews', async () => {
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockResolvedValue({ reviews: [] });
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(screen.getByText('No reviews yet.')).toBeInTheDocument();
-    });
-  });
-
-  it('renders empty state when user has no liked reviews', async () => {
-    Object.defineProperty(window, 'localStorage', {
-      value: {
-        getItem: vi.fn(() => '1'),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn(),
-      },
-      writable: true,
-    });
-
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockResolvedValue({ reviews: [] });
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(screen.getByText('No liked reviews yet.')).toBeInTheDocument();
-    });
-  });
-
-  it('renders empty state when user has no subscriptions', async () => {
-    Object.defineProperty(window, 'localStorage', {
-      value: {
-        getItem: vi.fn(() => '2'),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn(),
-      },
-      writable: true,
-    });
-
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockResolvedValue({ reviews: [] });
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(screen.getByText('No subscriptions yet.')).toBeInTheDocument();
-    });
-  });
-
-  it('displays singular label for 1 liked review', async () => {
-    const likedReviews: Review[] = [
-      {
-        content: 'Single liked review',
-        courseId: 'COMP303',
-        difficulty: 4,
-        instructors: ['Instructor'],
-        likes: 2,
-        rating: 4,
-        timestamp: '1700000001000',
-        userId: 'user-2',
-      },
-    ];
-
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockResolvedValue({ reviews: likedReviews });
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: 'Likes 1' })
-      ).toBeInTheDocument();
-    });
-  });
-
-  it('restores selected tab index from localStorage', async () => {
-    Object.defineProperty(window, 'localStorage', {
-      value: {
-        getItem: vi.fn(() => '2'),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn(),
-      },
-      writable: true,
-    });
-
-    getReviewsMock.mockResolvedValue({ reviews: [] });
-    getLikedReviewsMock.mockResolvedValue({ reviews: [] });
-    getSubscriptionsMock.mockResolvedValue([]);
-
-    renderProfile();
-
-    await waitFor(() => {
-      expect(localStorage.getItem).toHaveBeenCalledWith('selectedTabIndex');
-    });
+    expect(
+      await screen.findByText('No subscriptions yet.')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', { name: 'Subscriptions 0', selected: true })
+    ).toBeInTheDocument();
   });
 });

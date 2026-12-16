@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   BellOff,
@@ -10,9 +10,11 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../hooks/use-auth';
-import { api } from '../lib/api';
-import type { Review, Subscription } from '../lib/types';
-import type { Course } from '../lib/types';
+import {
+  subscriptionQuery,
+  useSubscriptionMutation,
+} from '../lib/subscriptions';
+import type { Course, Review } from '../lib/types';
 import { CourseDescription } from './course-description';
 import { CourseInfoStats } from './course-info-stats';
 import { CourseTerms } from './course-terms';
@@ -25,76 +27,20 @@ type CourseInfoProps = {
 export const CourseInfo = ({ course, reviews }: CourseInfoProps) => {
   const user = useAuth();
 
-  const queryClient = useQueryClient();
-
-  const subscriptionQueryKey = [
-    'subscription',
-    course._id,
-    user?.id ?? 'guest',
-  ] as const;
-
-  const {
-    data: subscription,
-    isError: isSubscriptionError,
-    isPending: isSubscriptionPending,
-  } = useQuery({
-    enabled: Boolean(user),
-    queryFn: () => api.getSubscription(course._id),
-    queryKey: subscriptionQueryKey,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  const subscription = useQuery(subscriptionQuery(course._id, user?.id));
+  const mutation = useSubscriptionMutation(user?.id);
 
   useEffect(() => {
-    if (!isSubscriptionError) return;
+    if (!subscription.isLoadingError) return;
 
     toast.error(
       `Failed to check subscription for course ${course.subject} ${course.code}`
     );
-  }, [course.code, course.subject, isSubscriptionError]);
+  }, [course.code, course.subject, subscription.isLoadingError]);
 
-  const subscribeMutation = useMutation({
-    mutationFn: () => api.addSubscription(course._id),
-    onSuccess: () => {
-      if (!user) return;
-
-      const subscription: Subscription = {
-        courseId: course._id,
-        userId: user.id,
-      };
-
-      queryClient.setQueryData<Subscription | null>(
-        subscriptionQueryKey,
-        subscription
-      );
-
-      toast.success(`Subscribed to course ${course.subject} ${course.code}`);
-    },
-    onError: () => {
-      toast.error(
-        `Failed to subscribe to course ${course.subject} ${course.code}`
-      );
-    },
-  });
-
-  const unsubscribeMutation = useMutation({
-    mutationFn: () => api.removeSubscription(course._id),
-    onSuccess: () => {
-      queryClient.setQueryData<Subscription | null>(subscriptionQueryKey, null);
-
-      toast.success(
-        `Unsubscribed from course ${course.subject} ${course.code}`
-      );
-    },
-    onError: () => {
-      toast.error(
-        `Failed to unsubscribe from course ${course.subject} ${course.code}`
-      );
-    },
-  });
-
-  const isSubscribed = Boolean(subscription);
+  const isSubscribed = Boolean(subscription.data);
+  const BellIcon = isSubscribed ? BellOff : Bell;
+  const action = isSubscribed ? 'Unsubscribe from' : 'Subscribe to';
 
   const reviewCount = reviews.length;
   const reviewLabel = reviewCount === 1 ? 'review' : 'reviews';
@@ -115,40 +61,22 @@ export const CourseInfo = ({ course, reviews }: CourseInfoProps) => {
               <MessageSquareText size={13} className='stroke-current' />
               {reviewCount} {reviewLabel}
             </div>
-            {user &&
-              (isSubscribed ? (
-                <button
-                  type='button'
-                  aria-label={`Unsubscribe from ${course.subject} ${course.code}`}
-                  className='my-auto ml-1 shrink-0 cursor-pointer text-gray-800 transition-colors duration-300 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-200 dark:hover:text-red-600'
-                  disabled={
-                    isSubscriptionPending || unsubscribeMutation.isPending
-                  }
-                  onClick={() => unsubscribeMutation.mutate()}
-                >
-                  <BellOff
-                    size={20}
-                    data-testid='unsubscribe-icon'
-                    className='stroke-current'
-                  />
-                </button>
-              ) : (
-                <button
-                  type='button'
-                  aria-label={`Subscribe to ${course.subject} ${course.code}`}
-                  className='my-auto ml-1 shrink-0 cursor-pointer text-gray-800 transition-colors duration-300 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-200 dark:hover:text-red-600'
-                  disabled={
-                    isSubscriptionPending || subscribeMutation.isPending
-                  }
-                  onClick={() => subscribeMutation.mutate()}
-                >
-                  <Bell
-                    size={20}
-                    data-testid='subscribe-icon'
-                    className='stroke-current'
-                  />
-                </button>
-              ))}
+            {user && (
+              <button
+                type='button'
+                aria-label={`${action} ${course.subject} ${course.code}`}
+                className='my-auto ml-1 shrink-0 cursor-pointer text-gray-800 transition-colors duration-300 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-200 dark:hover:text-red-600'
+                disabled={subscription.data === undefined || mutation.isPending}
+                onClick={() =>
+                  mutation.mutate({
+                    courseId: course._id,
+                    subscribe: !isSubscribed,
+                  })
+                }
+              >
+                <BellIcon size={20} className='stroke-current' />
+              </button>
+            )}
             {course.url ? (
               <a
                 href={course.url}
