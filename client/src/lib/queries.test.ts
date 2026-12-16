@@ -19,6 +19,7 @@ it('separates course details from schedule data and handles missing courses', as
     .mockResolvedValueOnce(Response.json(null, { status: 404 }))
     .mockResolvedValueOnce(Response.json({ course: { _id: 'foo' } }));
   vi.stubGlobal('fetch', fetch);
+
   const client = new QueryClient();
 
   expect(await client.fetchQuery(courseQuery('foo'))).toBeNull();
@@ -26,6 +27,7 @@ it('separates course details from schedule data and handles missing courses', as
     course: { _id: 'foo' },
   });
   expect(client.getQueryData(courseQuery('foo').queryKey)).toBeNull();
+
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/courses/foo?with_averages=true&with_reviews=true',
     '/api/courses/foo?with_averages=false&with_reviews=false',
@@ -35,6 +37,7 @@ it('separates course details from schedule data and handles missing courses', as
 it('cancels in-flight requests for course interactions', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise(() => {}));
   vi.stubGlobal('fetch', fetch);
+
   const client = new QueryClient();
   const query = courseInteractionsQuery('foo', 'bar');
   const pending = client.prefetchQuery(query);
@@ -51,10 +54,13 @@ it('encodes filters and rejects unsuccessful writes', async () => {
     .mockResolvedValueOnce(Response.json({ courses: [] }))
     .mockResolvedValueOnce(new Response(null, { status: 500 }));
   vi.stubGlobal('fetch', fetch);
+
   await api.getCourses(20, 0, true, { query: 'foo+ & bar' });
+
   expect(fetch.mock.calls[0][0]).toBe(
     '/api/courses?limit=20&offset=0&query=foo%2B+%26+bar&with_course_count=true'
   );
+
   await expect(api.addSubscription('foo')).rejects.toThrow(
     'request to /subscriptions failed with status 500'
   );
@@ -68,10 +74,12 @@ it('forwards cancellation and encodes request parameters', async () => {
   await api.getCourseAverages('foo', signal);
   await api.getSubscription('foo/bar', signal);
   await api.getSubscriptions(signal);
+
   await api.getReviews(
     { instructorName: 'foo & bar', offset: 0, sorted: false },
     signal
   );
+
   await api.getLikedReviews(signal);
   await api.getInteractions('foo', 'bar', signal);
   await api.getNotifications(signal);
@@ -100,12 +108,15 @@ it('sends the target user and course with each mutation', async () => {
   vi.stubGlobal('fetch', fetch);
 
   await api.removeSubscription('foo');
+
   await api.addInteraction(InteractionKind.Like, 'foo', 'bar');
   await api.removeInteraction('foo', 'bar');
+
   await api.updateNotification('foo', 'bar', true);
   await api.deleteNotification('foo', 'bar');
 
   const target = { course_id: 'foo', user_id: 'bar' };
+
   expect(
     fetch.mock.calls.map(([url, init]) => [
       url,
