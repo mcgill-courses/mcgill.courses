@@ -1,264 +1,130 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HelmetProvider } from 'react-helmet-async';
+import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
-import type { Mock } from 'vitest';
 
 import { api } from '../lib/api';
-import type { Review } from '../lib/types';
-import type { Course } from '../lib/types';
+import type { GetCourseByIdPayload } from '../lib/types';
 import { CoursePage } from './course-page';
-
-const courseReviewMock = vi.hoisted(() =>
-  vi.fn((props: any) => (
-    <div
-      data-testid={`course-review-${props.review.userId}`}
-      id={props.anchorId}
-      data-attachment={props.attachment}
-    >
-      {props.review.content}
-    </div>
-  ))
-);
-
-vi.mock('../lib/api', () => ({
-  api: {
-    getCourseById: vi.fn(),
-    getUserInteractionsForCourse: vi.fn(),
-    deleteReview: vi.fn(),
-  },
-}));
-
-vi.mock('../hooks/use-auth', () => ({
-  useAuth: () => null,
-}));
 
 vi.mock('../components/layout', () => ({
   Layout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock('../components/course-info', () => ({
-  CourseInfo: () => <div data-testid='course-info' />,
-}));
-
-vi.mock('../components/course-averages', () => ({
-  CourseAverages: () => <div data-testid='course-averages' />,
-}));
-
-vi.mock('../components/course-requirements', () => ({
-  CourseRequirements: () => <div data-testid='course-requirements' />,
-}));
-
-vi.mock('../components/review-filter', () => ({
-  ReviewFilter: () => <div data-testid='review-filter' />,
-}));
-
-vi.mock('../components/course-review-prompt', () => ({
-  CourseReviewPrompt: () => <div data-testid='course-review-prompt' />,
-}));
-
-vi.mock('../components/add-review-form', () => ({
-  AddReviewForm: () => <div data-testid='add-review-form' />,
-}));
-
-vi.mock('../components/edit-review-form', () => ({
-  EditReviewForm: () => <div data-testid='edit-review-form' />,
-}));
-
-vi.mock('../components/review-empty-prompt', () => ({
-  ReviewEmptyPrompt: () => <div data-testid='review-empty' />,
-}));
-
-vi.mock('../components/course-schedule', () => ({
-  CourseSchedule: () => <div data-testid='schedules-display' />,
-}));
-
-vi.mock('../components/course-review', () => ({
-  CourseReview: courseReviewMock,
-  ReviewAttachment: {
-    ScrollButton: 'scrollButton',
-    CopyButton: 'copyButton',
+const payload = (code: string, count = 1): GetCourseByIdPayload => ({
+  course: {
+    _id: `COMP${code}`,
+    title: 'foo',
+    description: 'bar',
+    subject: 'COMP',
+    code,
+    credits: '3',
+    url: '',
+    department: 'foo',
+    faculty: 'bar',
+    terms: [],
+    instructors: [],
+    prerequisites: [],
+    corequisites: [],
+    leadingTo: [],
+    schedule: [],
+    avgRating: 4,
+    avgDifficulty: 3,
+    reviewCount: count,
   },
-}));
+  courseAverages: [],
+  reviews: Array.from({ length: count }, (_, i) => ({
+    content: `review ${code} ${i}`,
+    courseId: `COMP${code}`,
+    difficulty: 3,
+    instructors: ['foo'],
+    likes: 0,
+    rating: 4,
+    timestamp: String(1700000000000 - i),
+    userId: `user-${i}`,
+  })),
+});
 
-vi.mock('react-helmet-async', () => ({
-  Helmet: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  HelmetProvider: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  ),
-}));
-
-const getCourseByIdMock = api.getCourseById as Mock;
-const getUserInteractionsForCourseMock =
-  api.getUserInteractionsForCourse as Mock;
-
-const scrollIntoViewMock = vi.fn();
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-describe('Course page', () => {
-  beforeAll(() => {
-    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
+const renderCourse = (path = '/course/comp-202') => {
+  const router = createMemoryRouter(
+    [{ path: '/course/:id', element: <CoursePage /> }],
+    { initialEntries: [path] }
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
   });
 
-  beforeEach(() => {
-    scrollIntoViewMock.mockClear();
-    getCourseByIdMock.mockReset();
-    getUserInteractionsForCourseMock.mockReset();
-    courseReviewMock.mockClear();
+  render(
+    <QueryClientProvider client={client}>
+      <HelmetProvider>
+        <RouterProvider router={router} />
+      </HelmetProvider>
+    </QueryClientProvider>
+  );
 
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn().mockReturnValue({
-        matches: true,
-        media: '',
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })
-    );
+  return router;
+};
 
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      cb(performance.now());
-      return 0;
-    });
-  });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
-  afterAll(() => {
-    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-  });
+it('expands and scrolls to the linked review', async () => {
+  vi.spyOn(api, 'getCourseById').mockResolvedValue(payload('202', 9));
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const scroll = vi.fn();
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scroll;
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('expands review list and scrolls to targeted review', async () => {
-    const course: Course = {
-      _id: 'COMP202',
-      title: 'Foundations of Programming',
-      description: 'Intro course',
-      subject: 'COMP',
-      code: '202',
-      credits: '3',
-      url: '',
-      department: 'Computer Science',
-      faculty: 'Science',
-      terms: ['Fall 2023'],
-      instructors: [],
-      prerequisites: [],
-      corequisites: [],
-      leadingTo: [],
-      restrictions: '',
-      schedule: [],
-      avgRating: 0,
-      avgDifficulty: 0,
-      reviewCount: 0,
-    };
-
-    const reviews: Review[] = Array.from({ length: 9 }, (_, index) => ({
-      content: `Review ${index}`,
-      courseId: 'COMP202',
-      difficulty: 3,
-      instructors: ['Instructor'],
-      likes: 0,
-      rating: 4,
-      timestamp: String(1700000000000 + index),
-      userId: `user-${index}`,
-    }));
-
-    const targetReview = reviews[8];
-
-    getCourseByIdMock.mockResolvedValue({
-      course,
-      reviews,
-    });
-
-    render(
-      <MemoryRouter
-        initialEntries={[`/course/comp-202?review=${targetReview.userId}`]}
-      >
-        <Routes>
-          <Route path='/course/:id' element={<CoursePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    await waitFor(() => expect(api.getCourseById).toHaveBeenCalled());
+  try {
+    renderCourse('/course/comp-202?review=user-8');
 
     await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: /show all/i })
-      ).not.toBeInTheDocument()
+      expect(scroll).toHaveBeenCalledWith({
+        behavior: 'smooth',
+        block: 'center',
+      })
     );
+    const target = document.getElementById('desktop-review-user-8');
+    expect(scroll.mock.contexts).toEqual([target]);
+    expect(target).toHaveTextContent('review 202 8');
+    expect(
+      target?.querySelector('button[aria-label="Copy review link for COMP202"]')
+    ).toBeInTheDocument();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});
 
-    await waitFor(() => expect(scrollIntoViewMock).toHaveBeenCalled());
-    expect(scrollIntoViewMock).toHaveBeenCalledWith({
-      behavior: 'smooth',
-      block: 'center',
-    });
+it('ignores a late response from the previous course', async () => {
+  const first = Promise.withResolvers<GetCourseByIdPayload>();
+  vi.spyOn(api, 'getCourseById')
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(payload('252'));
 
-    const attachments = courseReviewMock.mock.calls.map(
-      ([props]) => props.attachment
-    );
+  const router = renderCourse();
+  await act(() => router.navigate('/course/comp-252'));
+  await screen.findByRole('heading', { name: 'COMP 252' });
 
-    expect(attachments.length).toBeGreaterThan(0);
-    expect(new Set(attachments)).toEqual(new Set(['copyButton']));
-  });
+  await act(async () => first.resolve(payload('202')));
 
-  it('scrolls to review when review param is present in the URL', async () => {
-    const course: Course = {
-      _id: 'COMP202',
-      title: 'Foundations of Programming',
-      description: 'Intro course',
-      subject: 'COMP',
-      code: '202',
-      credits: '3',
-      url: '',
-      department: 'Computer Science',
-      faculty: 'Science',
-      terms: ['Fall 2023'],
-      instructors: [],
-      prerequisites: [],
-      corequisites: [],
-      leadingTo: [],
-      restrictions: '',
-      schedule: [],
-      avgRating: 0,
-      avgDifficulty: 0,
-      reviewCount: 0,
-    };
+  expect(screen.getByText('1 review')).toBeInTheDocument();
+  expect(screen.getAllByText('review 252 0')).toHaveLength(2);
+  expect(screen.queryByText('review 202 0')).not.toBeInTheDocument();
+});
 
-    const review: Review = {
-      content: 'Single review',
-      courseId: 'COMP202',
-      difficulty: 3,
-      instructors: ['Instructor'],
-      likes: 0,
-      rating: 4,
-      timestamp: '1700000009999',
-      userId: 'user-1',
-    };
-
-    getCourseByIdMock.mockResolvedValue({
-      course,
-      reviews: [review],
-    });
-
-    render(
-      <MemoryRouter
-        initialEntries={[`/course/comp-202?review=${review.userId}`]}
-      >
-        <Routes>
-          <Route path='/course/:id' element={<CoursePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    await waitFor(() => expect(api.getCourseById).toHaveBeenCalled());
-    await waitFor(() => expect(scrollIntoViewMock).toHaveBeenCalled());
-
-    const [[firstCallProps]] = courseReviewMock.mock.calls;
-    expect(firstCallProps.attachment).toBe('copyButton');
-  });
+it('retries failed requests and shows missing courses as 404', async () => {
+  vi.spyOn(api, 'getCourseById')
+    .mockRejectedValueOnce(new Error('foo'))
+    .mockResolvedValueOnce(null);
+  renderCourse();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Try again' })
+  );
+  expect(
+    await screen.findByRole('heading', { name: '404' })
+  ).toBeInTheDocument();
 });

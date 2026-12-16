@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import { useLocation, useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { AddReviewForm } from '../components/add-review-form';
@@ -13,173 +14,109 @@ import { CourseSchedule } from '../components/course-schedule';
 import { EditReviewForm } from '../components/edit-review-form';
 import { FinalExamRow } from '../components/final-exam-row';
 import { Layout } from '../components/layout';
-import { NotFound } from '../components/not-found';
+import { QueryError } from '../components/query-error';
 import { ReviewEmptyPrompt } from '../components/review-empty-prompt';
-import { ReviewFilter, ReviewSortType } from '../components/review-filter';
+import {
+  ReviewFilter,
+  defaultReviewFilters,
+  filterReviews,
+} from '../components/review-filter';
 import { useAuth } from '../hooks/use-auth';
 import { api } from '../lib/api';
-import type { Course, CourseAverage, Interaction, Review } from '../lib/types';
+import { courseInteractionsQuery, courseQuery } from '../lib/queries';
+import type { GetCourseByIdPayload, Review } from '../lib/types';
 import { getCurrentTerms, getReviewAnchorId } from '../lib/utils';
 import { Loading } from './loading';
+import { NotFound } from './not-found';
 
 export const CoursePage = () => {
-  const currentTerms = getCurrentTerms();
-  const firstFetch = useRef(true);
-  const hasAttemptedScroll = useRef(false);
-  const highlightTimeoutRef = useRef<number | null>(null);
-  const lastScrollTarget = useRef<string | null>(null);
-  const location = useLocation();
-  const params = useParams<{ id: string }>();
-  const scrollToReviewId = useRef<string | null>(null);
-  const user = useAuth();
+  const { id = '' } = useParams();
+  const courseId = id.replace('-', '').toUpperCase();
+  const { data, isPending, refetch } = useQuery(courseQuery(courseId));
 
-  const [addReviewOpen, setAddReviewOpen] = useState(false);
-  const [allReviews, setAllReviews] = useState<Review[] | undefined>(undefined);
-  const [course, setCourse] = useState<Course | null | undefined>(undefined);
-  const [courseAverages, setCourseAverages] = useState<CourseAverage[]>([]);
-  const [editReviewOpen, setEditReviewOpen] = useState(false);
-  const [highlightedReviewId, setHighlightedReviewId] = useState<string | null>(
-    null
-  );
-  const [interactions, setInteractions] = useState<Interaction[] | undefined>(
-    []
-  );
-  const [selectedInstructor, setSelectedInstructor] = useState('');
-  const [showAllReviews, setShowAllReviews] = useState(false);
-  const [showingReviews, setShowingReviews] = useState<Review[]>([]);
-  const [sortBy, setSortBy] = useState<ReviewSortType>('Most Recent');
-
-  useEffect(() => {
-    firstFetch.current = true;
-    setShowAllReviews(false);
-    lastScrollTarget.current = null;
-  }, [params.id]);
-
-  useEffect(() => {
-    const searchParams = new URLSearchParams(location.search);
-    const reviewParam = searchParams.get('review');
-
-    if (reviewParam && lastScrollTarget.current !== reviewParam) {
-      scrollToReviewId.current = `review-${reviewParam}`;
-      hasAttemptedScroll.current = false;
-      lastScrollTarget.current = reviewParam;
-    }
-  }, [location.search]);
-
-  const refetch = () => {
-    const id = params.id?.replace('-', '').toUpperCase();
-
-    const inner = async () => {
-      try {
-        const payload = await api.getCourseById(id);
-
-        if (payload === null) {
-          setCourse(null);
-          return;
-        }
-
-        if (firstFetch.current) setCourse(payload.course);
-
-        setShowingReviews(payload.reviews);
-        setAllReviews(payload.reviews);
-        setCourseAverages(payload.courseAverages);
-
-        if (user && id) {
-          const courseInteractionsPayload =
-            await api.getUserInteractionsForCourse(id);
-
-          setInteractions(courseInteractionsPayload.interactions);
-        }
-
-        firstFetch.current = false;
-      } catch {
-        toast.error(
-          'An error occurred while trying to fetch course information'
-        );
-      }
-    };
-
-    inner();
-  };
-
-  useEffect(refetch, [params.id]);
-
-  useEffect(() => {
-    if (hasAttemptedScroll.current) return;
-
-    const anchor = scrollToReviewId.current;
-
-    if (!anchor || !allReviews || allReviews.length === 0) return;
-
-    if (typeof window === 'undefined') return;
-
-    const mediaQuery = window.matchMedia('(min-width: 1024px)');
-    const prefix = mediaQuery.matches ? 'desktop' : 'mobile';
-    const elementId = `${prefix}-${anchor}`;
-    const element = document.getElementById(elementId);
-
-    if (!element) {
-      if (!showAllReviews) {
-        setShowAllReviews(true);
-        return;
-      }
-
-      hasAttemptedScroll.current = true;
-      scrollToReviewId.current = null;
-
-      return;
-    }
-
-    hasAttemptedScroll.current = true;
-    scrollToReviewId.current = null;
-
-    requestAnimationFrame(() => {
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-      setHighlightedReviewId(elementId);
-
-      if (highlightTimeoutRef.current) {
-        window.clearTimeout(highlightTimeoutRef.current);
-      }
-
-      highlightTimeoutRef.current = window.setTimeout(() => {
-        setHighlightedReviewId(null);
-        highlightTimeoutRef.current = null;
-      }, 1600);
-    });
-  }, [allReviews, showAllReviews]);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimeoutRef.current) {
-        window.clearTimeout(highlightTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  if (course === null) {
+  if (isPending) return <Loading />;
+  if (data === null) return <NotFound />;
+  if (data === undefined) {
     return (
       <Layout>
-        <NotFound />
+        <QueryError
+          message='Failed to load course information'
+          retry={() => refetch()}
+        />
       </Layout>
     );
   }
 
-  if (course === undefined || showingReviews === undefined) {
-    return <Loading />;
-  }
+  return <CourseDetails key={courseId} {...data} />;
+};
 
-  if (course.terms.some((term) => !currentTerms.includes(term))) {
-    setCourse({
-      ...course,
-      terms: course.terms.filter((term) => currentTerms.includes(term)),
+const CourseDetails = ({
+  course: rawCourse,
+  reviews: allReviews,
+  courseAverages,
+}: GetCourseByIdPayload) => {
+  const user = useAuth();
+  const queryClient = useQueryClient();
+  const course = useMemo(() => {
+    const terms = getCurrentTerms();
+    return {
+      ...rawCourse,
+      terms: rawCourse.terms.filter((term) => terms.includes(term)),
+    };
+  }, [rawCourse]);
+
+  const interactionsQuery = courseInteractionsQuery(course._id, user?.id);
+  const { data, isError, refetch } = useQuery(interactionsQuery);
+  const interactions = user ? data?.interactions : [];
+
+  const [addReviewOpen, setAddReviewOpen] = useState(false);
+  const [editReviewOpen, setEditReviewOpen] = useState(false);
+  const [highlightedReviewId, setHighlightedReviewId] = useState<string | null>(
+    null
+  );
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [filters, setFilters] = useState(defaultReviewFilters);
+  const showingReviews = useMemo(
+    () => filterReviews(allReviews, filters),
+    [allReviews, filters]
+  );
+
+  const [searchParams] = useSearchParams();
+  const reviewId = searchParams.get('review');
+  const lastScrollTarget = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!reviewId || lastScrollTarget.current === reviewId) return;
+    const desktop = window.matchMedia('(min-width: 1024px)').matches;
+    const elementId = `${desktop ? 'desktop' : 'mobile'}-review-${reviewId}`;
+    const element = document.getElementById(elementId);
+    if (!element) {
+      if (
+        !showAllReviews &&
+        allReviews.some((review) => review.userId === reviewId)
+      )
+        setShowAllReviews(true);
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      lastScrollTarget.current = reviewId;
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedReviewId(elementId);
     });
-  }
 
-  const userReview = showingReviews?.find((r) => r.userId === user?.id);
+    return () => cancelAnimationFrame(frame);
+  }, [allReviews, reviewId, showAllReviews]);
 
+  useEffect(() => {
+    if (!highlightedReviewId) return;
+    const timeout = window.setTimeout(() => setHighlightedReviewId(null), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [highlightedReviewId]);
+
+  const userReview = showingReviews.find((r) => r.userId === user?.id);
   const canReview = Boolean(
-    user && !allReviews?.find((r) => r.userId === user?.id)
+    user && !allReviews.some((r) => r.userId === user.id)
   );
 
   const handleSubmit = (successMessage: string) => {
@@ -187,7 +124,10 @@ export const CoursePage = () => {
       if (res.ok) {
         toast.success(successMessage);
         setAddReviewOpen(false);
-        refetch();
+        queryClient.invalidateQueries({
+          queryKey: courseQuery(course._id).queryKey,
+        });
+        queryClient.invalidateQueries({ queryKey: interactionsQuery.queryKey });
       } else {
         toast.error('An error occurred');
       }
@@ -196,41 +136,36 @@ export const CoursePage = () => {
 
   const handleDelete = async (review: Review) => {
     const res = await api.deleteReview(review.courseId);
-
-    if (res.ok) {
-      setShowingReviews(
-        showingReviews.filter((r) => r.userId !== review.userId)
-      );
-      setAllReviews(
-        allReviews?.filter(
-          (r) => r.userId !== review.userId && r.courseId === review.courseId
-        )
-      );
-    }
-
     handleSubmit('Review deleted successfully')(res);
-
-    localStorage.removeItem(course._id);
+    if (res.ok) localStorage.removeItem(course._id);
   };
 
-  const updateLikes = (review: Review) => {
-    return (likes: number) => {
-      if (allReviews) {
-        const updated = allReviews.slice();
-        const r = updated.find(
-          (r) => r.courseId == review.courseId && r.userId == review.userId
-        );
-
-        if (r === undefined) {
-          toast.error("Can't update likes for review that doesn't exist");
-          return;
+  const updateLikes = (review: Review) => (likes: number) => {
+    queryClient.setQueryData(
+      courseQuery(course._id).queryKey,
+      (current) =>
+        current && {
+          ...current,
+          reviews: current.reviews.map((r) =>
+            r.userId === review.userId ? { ...r, likes } : r
+          ),
         }
-
-        r.likes = likes;
-        setAllReviews(updated);
-      }
-    };
+    );
+    return queryClient.invalidateQueries({
+      queryKey: interactionsQuery.queryKey,
+    });
   };
+
+  const reviewFilter = (
+    <ReviewFilter
+      course={course}
+      filters={filters}
+      onChange={(next) => {
+        setFilters(next);
+        setShowAllReviews(false);
+      }}
+    />
+  );
 
   return (
     <Layout>
@@ -264,6 +199,12 @@ export const CoursePage = () => {
 
       <div className='mx-auto mt-10 max-w-6xl md:mt-0'>
         <CourseInfo course={course} reviews={showingReviews} />
+        {isError && (
+          <QueryError
+            message='Failed to load review interactions'
+            retry={() => refetch()}
+          />
+        )}
         <div className='py-2.5' />
         <div className='hidden gap-x-6 lg:grid lg:grid-cols-5'>
           <div className='col-span-3'>
@@ -278,19 +219,8 @@ export const CoursePage = () => {
               />
             )}
             <div className='py-2' />
-            {allReviews && allReviews.length > 0 ? (
-              <div className='mb-2'>
-                <ReviewFilter
-                  course={course}
-                  allReviews={allReviews ?? []}
-                  setReviews={setShowingReviews}
-                  setShowAllReviews={setShowAllReviews}
-                  sortBy={sortBy}
-                  selectedInstructor={selectedInstructor}
-                  setSortBy={setSortBy}
-                  setSelectedInstructor={setSelectedInstructor}
-                />
-              </div>
+            {allReviews.length > 0 ? (
+              <div className='mb-2'>{reviewFilter}</div>
             ) : (
               <ReviewEmptyPrompt className='my-8'>
                 No reviews have been left for this course yet, be the first!
@@ -339,8 +269,7 @@ export const CoursePage = () => {
                         />
                       );
                     })
-                : allReviews &&
-                  allReviews.length > 0 && (
+                : allReviews.length > 0 && (
                     <ReviewEmptyPrompt className='my-8'>
                       No reviews have been left for this course with this
                       instructor yet.
@@ -385,19 +314,8 @@ export const CoursePage = () => {
                   openAddReview={() => setAddReviewOpen(true)}
                 />
               )}
-              {allReviews && allReviews.length > 0 ? (
-                <div className='my-2'>
-                  <ReviewFilter
-                    course={course}
-                    allReviews={allReviews ?? []}
-                    setReviews={setShowingReviews}
-                    setShowAllReviews={setShowAllReviews}
-                    sortBy={sortBy}
-                    selectedInstructor={selectedInstructor}
-                    setSortBy={setSortBy}
-                    setSelectedInstructor={setSelectedInstructor}
-                  />
-                </div>
+              {allReviews.length > 0 ? (
+                <div className='my-2'>{reviewFilter}</div>
               ) : (
                 <ReviewEmptyPrompt className='my-8'>
                   No reviews have been left for this course yet, be the first!
@@ -450,8 +368,7 @@ export const CoursePage = () => {
                           />
                         );
                       })
-                  : allReviews &&
-                    allReviews.length > 0 && (
+                  : allReviews.length > 0 && (
                       <ReviewEmptyPrompt className='my-8'>
                         No reviews have been left for this course with this
                         instructor yet.
