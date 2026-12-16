@@ -64,6 +64,7 @@ type ReviewInteractionsProps = {
 
 const voteValue = (kind?: InteractionKind) => {
   if (!kind) return 0;
+
   return kind === InteractionKind.Like ? 1 : -1;
 };
 
@@ -75,6 +76,7 @@ const ReviewInteractions = ({
 }: ReviewInteractionsProps) => {
   const user = useAuth();
   const queryClient = useQueryClient();
+
   const { courseId, userId, likes } = review;
   const kind = interactions.find((entry) => entry.userId === userId)?.kind;
 
@@ -85,6 +87,7 @@ const ReviewInteractions = ({
         : api.removeInteraction(courseId, userId),
     onSuccess: async (_, next) => {
       const action = next ? `${next}d review` : 'removed interaction';
+
       toast.success(
         `Successfully ${action} for ${spliceCourseCode(courseId, ' ')}`
       );
@@ -107,6 +110,7 @@ const ReviewInteractions = ({
     if (!user) {
       setPromptLogin(true);
       setTimeout(() => setPromptLogin(false), 3000);
+
       return;
     }
 

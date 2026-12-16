@@ -79,6 +79,7 @@ afterAll(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
   writeTextMock.mockReset();
   toastPromiseMock.mockClear();
   toastErrorMock.mockClear();
@@ -90,12 +91,14 @@ describe('CourseReview', () => {
   it('changes and removes a vote while preserving the score on failure', async () => {
     const client = new QueryClient();
     const updateLikes = vi.fn();
+
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 500 }))
       .mockResolvedValueOnce(new Response())
       .mockResolvedValueOnce(new Response());
     vi.stubGlobal('fetch', fetch);
+
     const { courseId, userId } = baseReview;
     const renderVote = (kind: InteractionKind, likes: number) => (
       <QueryClientProvider client={client}>
@@ -116,15 +119,20 @@ describe('CourseReview', () => {
     const dislike = screen.getByRole('button', { name: 'Dislike review' });
 
     await userEvent.click(dislike);
+
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledOnce());
     expect(updateLikes).not.toHaveBeenCalled();
 
     await userEvent.click(dislike);
+
     await waitFor(() => expect(updateLikes).toHaveBeenCalledWith(-1));
 
     rerender(renderVote(InteractionKind.Dislike, -1));
+
     expect(dislike).toHaveAttribute('aria-pressed', 'true');
+
     await userEvent.click(dislike);
+
     await waitFor(() => expect(updateLikes.mock.calls).toEqual([[-1], [0]]));
     expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
       ['/api/interactions', 'POST'],
