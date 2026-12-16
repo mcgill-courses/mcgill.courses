@@ -3,8 +3,10 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HelmetProvider } from 'react-helmet-async';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { vi } from 'vitest';
 
+import * as auth from '../hooks/use-auth';
 import { api } from '../lib/api';
 import type { GetCourseByIdPayload } from '../lib/types';
 import { CoursePage } from './course-page';
@@ -68,6 +70,7 @@ const renderCourse = (path = '/course/comp-202') => {
 };
 
 afterEach(() => {
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -127,4 +130,53 @@ it('retries failed requests and shows missing courses as 404', async () => {
   expect(
     await screen.findByRole('heading', { name: '404' })
   ).toBeInTheDocument();
+});
+
+it('retains a failed review draft and refreshes the course after retrying', async () => {
+  const user = userEvent.setup();
+  vi.spyOn(auth, 'useAuth').mockReturnValue({ id: 'foo', mail: 'foo@bar.ca' });
+  const course = vi
+    .spyOn(api, 'getCourseById')
+    .mockResolvedValue(payload('202', 0));
+  vi.spyOn(api, 'getSubscription').mockResolvedValue(null);
+  vi.spyOn(api, 'getUserInteractionsForCourse').mockResolvedValue({
+    course_id: 'COMP202',
+    referrer: 'foo',
+    interactions: [],
+  });
+  const error = vi.spyOn(toast, 'error');
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response())
+  );
+  const draft = JSON.stringify({
+    content: 'foo',
+    rating: 4,
+    difficulty: 3,
+    instructors: ['Other'],
+  });
+  localStorage.setItem('COMP202', draft);
+  renderCourse();
+
+  await user.click(
+    (await screen.findAllByRole('button', { name: 'Leave a review' }))[0]
+  );
+  const submit = await screen.findByRole('button', { name: 'Submit' });
+  await user.click(submit);
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith('Failed to add review')
+  );
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(localStorage.getItem('COMP202')).toBe(draft);
+  expect(course).toHaveBeenCalledTimes(1);
+
+  await user.click(submit);
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  );
+  expect(localStorage.getItem('COMP202')).toBeNull();
+  expect(course).toHaveBeenCalledTimes(2);
 });

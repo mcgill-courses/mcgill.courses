@@ -1,26 +1,26 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import { AddReviewForm } from '../components/add-review-form';
 import { CourseAverages } from '../components/course-averages';
 import { CourseInfo } from '../components/course-info';
 import { CourseRequirements } from '../components/course-requirements';
 import { CourseReview, ReviewAttachment } from '../components/course-review';
 import { CourseReviewPrompt } from '../components/course-review-prompt';
 import { CourseSchedule } from '../components/course-schedule';
-import { EditReviewForm } from '../components/edit-review-form';
 import { FinalExamRow } from '../components/final-exam-row';
 import { Layout } from '../components/layout';
 import { QueryError } from '../components/query-error';
+import { ReviewDialog } from '../components/review-dialog';
 import { ReviewEmptyPrompt } from '../components/review-empty-prompt';
 import {
   ReviewFilter,
   defaultReviewFilters,
   filterReviews,
 } from '../components/review-filter';
+import type { ReviewFormInitialValues } from '../components/review-form';
 import { useAuth } from '../hooks/use-auth';
 import { api } from '../lib/api';
 import { courseInteractionsQuery, courseQuery } from '../lib/queries';
@@ -50,6 +50,10 @@ export const CoursePage = () => {
   return <CourseDetails key={courseId} {...data} />;
 };
 
+type ReviewChange =
+  | { action: 'add' | 'edit'; values: ReviewFormInitialValues }
+  | { action: 'delete' };
+
 const CourseDetails = ({
   course: rawCourse,
   reviews: allReviews,
@@ -69,8 +73,7 @@ const CourseDetails = ({
   const { data, isError, refetch } = useQuery(interactionsQuery);
   const interactions = user ? data?.interactions : [];
 
-  const [addReviewOpen, setAddReviewOpen] = useState(false);
-  const [editReviewOpen, setEditReviewOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [highlightedReviewId, setHighlightedReviewId] = useState<string | null>(
     null
   );
@@ -115,30 +118,43 @@ const CourseDetails = ({
   }, [highlightedReviewId]);
 
   const userReview = showingReviews.find((r) => r.userId === user?.id);
-  const canReview = Boolean(
-    user && !allReviews.some((r) => r.userId === user.id)
-  );
+  const ownReview = allReviews.find((r) => r.userId === user?.id);
+  const canReview = Boolean(user && !ownReview);
 
-  const handleSubmit = (successMessage: string) => {
-    return (res: Response) => {
-      if (res.ok) {
-        toast.success(successMessage);
-        setAddReviewOpen(false);
-        queryClient.invalidateQueries({
-          queryKey: courseQuery(course._id).queryKey,
-        });
-        queryClient.invalidateQueries({ queryKey: interactionsQuery.queryKey });
-      } else {
-        toast.error('An error occurred');
-      }
-    };
-  };
+  const changeReview = useMutation({
+    mutationFn: (change: ReviewChange) => {
+      if (change.action === 'delete') return api.deleteReview(course._id);
+      const body = { ...change.values, course_id: course._id };
+      return change.action === 'edit'
+        ? api.updateReview(body)
+        : api.addReview(body);
+    },
+    onSuccess: (_, { action }) => {
+      setDialogOpen(false);
+      localStorage.removeItem(course._id);
+      const verb = { add: 'added', edit: 'edited', delete: 'deleted' }[action];
+      toast.success(`Review ${verb} successfully`);
 
-  const handleDelete = async (review: Review) => {
-    const res = await api.deleteReview(review.courseId);
-    handleSubmit('Review deleted successfully')(res);
-    if (res.ok) localStorage.removeItem(course._id);
-  };
+      return Promise.all(
+        [
+          courseQuery(course._id).queryKey,
+          ['courseInteractions', course._id],
+          ['reviews'],
+          ['courses'],
+          ['instructor'],
+          ['userReviews'],
+          ['likedReviews'],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+      );
+    },
+    onError: (_, { action }) => toast.error(`Failed to ${action} review`),
+  });
+
+  const handleDelete = () =>
+    changeReview.mutateAsync({ action: 'delete' }).then(
+      () => true,
+      () => false
+    );
 
   const updateLikes = (review: Review) => (likes: number) => {
     queryClient.setQueryData(
@@ -214,9 +230,7 @@ const CourseDetails = ({
               className={canReview ? 'mb-4' : ''}
             />
             {canReview && (
-              <CourseReviewPrompt
-                openAddReview={() => setAddReviewOpen(true)}
-              />
+              <CourseReviewPrompt openAddReview={() => setDialogOpen(true)} />
             )}
             <div className='py-2' />
             {allReviews.length > 0 ? (
@@ -236,8 +250,8 @@ const CourseDetails = ({
                       anchorId={desktopAnchorId}
                       highlighted={highlightedReviewId === desktopAnchorId}
                       canModify={Boolean(user && userReview.userId === user.id)}
-                      handleDelete={() => handleDelete(userReview)}
-                      openEditReview={() => setEditReviewOpen(true)}
+                      handleDelete={handleDelete}
+                      openEditReview={() => setDialogOpen(true)}
                       review={userReview}
                       interactions={interactions}
                       attachment={ReviewAttachment.CopyButton}
@@ -260,9 +274,9 @@ const CourseDetails = ({
                           highlighted={highlightedReviewId === desktopAnchorId}
                           canModify={Boolean(user && review.userId === user.id)}
                           interactions={interactions}
-                          handleDelete={() => handleDelete(review)}
+                          handleDelete={handleDelete}
                           key={desktopAnchorId}
-                          openEditReview={() => setEditReviewOpen(true)}
+                          openEditReview={() => setDialogOpen(true)}
                           review={review}
                           attachment={ReviewAttachment.CopyButton}
                           updateLikes={updateLikes(review)}
@@ -310,9 +324,7 @@ const CourseDetails = ({
           <div className='mt-4 flex w-full flex-row justify-between'>
             <div className='w-full'>
               {canReview && (
-                <CourseReviewPrompt
-                  openAddReview={() => setAddReviewOpen(true)}
-                />
+                <CourseReviewPrompt openAddReview={() => setDialogOpen(true)} />
               )}
               {allReviews.length > 0 ? (
                 <div className='my-2'>{reviewFilter}</div>
@@ -333,8 +345,8 @@ const CourseDetails = ({
                         canModify={Boolean(
                           user && userReview.userId === user.id
                         )}
-                        handleDelete={() => handleDelete(userReview)}
-                        openEditReview={() => setEditReviewOpen(true)}
+                        handleDelete={handleDelete}
+                        openEditReview={() => setDialogOpen(true)}
                         review={userReview}
                         interactions={interactions}
                         attachment={ReviewAttachment.CopyButton}
@@ -358,9 +370,9 @@ const CourseDetails = ({
                             canModify={Boolean(
                               user && review.userId === user.id
                             )}
-                            handleDelete={() => handleDelete(review)}
+                            handleDelete={handleDelete}
                             key={mobileAnchorId}
-                            openEditReview={() => setEditReviewOpen(true)}
+                            openEditReview={() => setDialogOpen(true)}
                             review={review}
                             interactions={interactions}
                             attachment={ReviewAttachment.CopyButton}
@@ -388,21 +400,16 @@ const CourseDetails = ({
             </div>
           </div>
         </div>
-        <AddReviewForm
+        <ReviewDialog
           course={course}
-          open={addReviewOpen}
-          onClose={() => setAddReviewOpen(false)}
-          handleSubmit={handleSubmit('Review added successfully')}
+          open={dialogOpen}
+          pending={changeReview.isPending}
+          onClose={() => setDialogOpen(false)}
+          review={ownReview}
+          onSubmit={(values) =>
+            changeReview.mutate({ action: ownReview ? 'edit' : 'add', values })
+          }
         />
-        {userReview && (
-          <EditReviewForm
-            course={course}
-            open={editReviewOpen}
-            onClose={() => setEditReviewOpen(false)}
-            review={userReview}
-            handleSubmit={handleSubmit('Review edited successfully')}
-          />
-        )}
       </div>
     </Layout>
   );

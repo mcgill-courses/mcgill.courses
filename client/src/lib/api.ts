@@ -116,27 +116,15 @@ export const api = {
   },
 
   async addReview(values: AddOrUpdateReviewBody): Promise<Response> {
-    return fetch(prefix + '/reviews', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
-    });
+    return write('POST', '/reviews', values);
   },
 
   async updateReview(values: AddOrUpdateReviewBody): Promise<Response> {
-    return fetch(prefix + '/reviews', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
-    });
+    return write('PUT', '/reviews', values);
   },
 
   async deleteReview(courseId: string): Promise<Response> {
-    return fetch(prefix + '/reviews', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ course_id: courseId }),
-    });
+    return write('DELETE', '/reviews', { course_id: courseId });
   },
 
   async getInteractions(

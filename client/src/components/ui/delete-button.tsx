@@ -6,7 +6,7 @@ import { twMerge } from 'tailwind-merge';
 type DeleteButtonProps = {
   title: string;
   text: string;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<boolean>;
   size: number;
   className?: string;
 };
@@ -20,15 +20,21 @@ export const DeleteButton = ({
 }: DeleteButtonProps) => {
   const [open, setOpen] = useState(false);
 
-  const onDeleteClick = () => {
-    setOpen(false);
-    onConfirm();
+  const [pending, setPending] = useState(false);
+  const onDeleteClick = async () => {
+    setPending(true);
+    try {
+      if ((await onConfirm()) !== false) setOpen(false);
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
     <>
       <button
         type='button'
+        aria-label={title}
         className={twMerge('h-fit cursor-pointer', className)}
         onClick={() => setOpen(true)}
       >
@@ -90,6 +96,7 @@ export const DeleteButton = ({
                     <button
                       type='button'
                       className='cursor-pointer rounded-md border border-transparent bg-red-100 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 dark:bg-red-500 dark:text-gray-200 dark:hover:bg-red-600'
+                      disabled={pending}
                       onClick={onDeleteClick}
                     >
                       Delete

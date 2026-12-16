@@ -3,7 +3,6 @@ import { Form, Formik } from 'formik';
 import { Fragment } from 'react';
 import { toast } from 'sonner';
 
-import { api } from '../lib/api';
 import type { Course, Review } from '../lib/types';
 import {
   ReviewForm,
@@ -11,29 +10,32 @@ import {
   ReviewSchema,
 } from './review-form';
 
-type EditReviewFormProps = {
+type ReviewDialogProps = {
   course: Course;
-  review: Review;
+  review?: Review;
   open: boolean;
   onClose: () => void;
-  handleSubmit: (res: Response) => void;
+  onSubmit: (values: ReviewFormInitialValues) => void;
+  pending: boolean;
 };
 
-export const EditReviewForm = ({
+export const ReviewDialog = ({
   course,
   review,
   open,
   onClose,
-  handleSubmit,
-}: EditReviewFormProps) => {
+  onSubmit,
+  pending,
+}: ReviewDialogProps) => {
   const initialValues: ReviewFormInitialValues = {
-    content: review.content,
-    difficulty: review.difficulty,
-    instructors: review.instructors,
-    rating: review.rating,
+    content: review?.content ?? '',
+    difficulty: review?.difficulty ?? 0,
+    instructors: review?.instructors ?? [],
+    rating: review?.rating ?? 0,
   };
 
   const handleClose = () => {
+    if (pending) return;
     onClose();
     toast.success('Review draft saved');
   };
@@ -69,30 +71,24 @@ export const EditReviewForm = ({
                   as='h3'
                   className='mb-4 text-lg leading-6 font-medium text-gray-900 dark:text-gray-200'
                 >
-                  {`Editing review of ${course.subject} ${course.code} - ${course.title}`}
+                  {`${review ? 'Editing review of' : 'Reviewing'} ${course.subject} ${course.code} - ${course.title}`}
                 </Dialog.Title>
 
                 <Formik
                   initialValues={initialValues}
                   validationSchema={ReviewSchema}
-                  onSubmit={async (values, actions) => {
-                    const res = await api.updateReview({
-                      ...values,
-                      course_id: course._id,
-                    });
-                    actions.setSubmitting(false);
-                    onClose();
-                    handleSubmit(res);
-                  }}
+                  onSubmit={onSubmit}
                 >
                   {({ values, setFieldValue, resetForm }) => (
                     <Form>
-                      <ReviewForm
-                        course={course}
-                        values={values}
-                        setFieldValue={setFieldValue}
-                        resetForm={resetForm}
-                      />
+                      <fieldset disabled={pending}>
+                        <ReviewForm
+                          course={course}
+                          values={values}
+                          setFieldValue={setFieldValue}
+                          resetForm={resetForm}
+                        />
+                      </fieldset>
                     </Form>
                   )}
                 </Formik>
