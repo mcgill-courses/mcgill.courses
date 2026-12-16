@@ -1,4 +1,4 @@
-## mcgill.courses <a><img src="https://github.com/user-attachments/assets/3d835599-381c-4d82-8e71-4d80be190909" height="40" valign="top" /></a>
+## mcgill.courses <img src="https://github.com/user-attachments/assets/3d835599-381c-4d82-8e71-4d80be190909" height="24" valign="middle" alt="" />
 
 [![CI](https://github.com/mcgill-courses/mcgill.courses/actions/workflows/ci.yaml/badge.svg)](https://github.com/mcgill-courses/mcgill.courses/actions/workflows/ci.yaml)
 [![codecov](https://codecov.io/github/mcgill-courses/mcgill.courses/graph/badge.svg?token=5BJLERWSY1)](https://codecov.io/github/mcgill-courses/mcgill.courses)
