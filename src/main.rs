@@ -1,22 +1,21 @@
 use {
   crate::{
+    arguments::Arguments,
     assets::Assets,
     auth::{AuthRedirect, COOKIE_NAME, MCGILL_TENANT_ID, OAuthClient},
     documentation::Documentation,
     error::Error,
-    hash::Hash,
-    object::Object,
+    options::Options,
     server::Server,
     session_store::MongodbSessionStore,
     state::State,
+    subcommand::Subcommand,
     user::User,
   },
   anyhow::anyhow,
   async_session::{
     Result as SessionResult, Session, SessionStore, async_trait,
   },
-  aws_config::{BehaviorVersion, Region},
-  aws_sdk_s3::{Client as S3Client, primitives::ByteStream},
   axum::{
     BoxError, Json, RequestPartsExt,
     body::Body,
@@ -33,7 +32,7 @@ use {
   },
   base64::{Engine, engine::general_purpose::STANDARD},
   chrono::prelude::*,
-  clap::Parser,
+  clap::{Args, Parser},
   db::Db,
   dotenv::dotenv,
   http::{
@@ -56,15 +55,12 @@ use {
     RedirectUrl, Scope, TokenUrl, basic::BasicClient,
   },
   serde::{Deserialize, Serialize},
-  sha2::{Digest, Sha256},
   std::{
     backtrace::BacktraceStatus,
     convert::Infallible,
     env,
     fmt::{self, Display, Formatter},
     fs,
-    fs::File,
-    io::Read,
     net::SocketAddr,
     path::PathBuf,
     process,
@@ -99,26 +95,25 @@ use {
   },
   utoipa_scalar::{Scalar, Servable},
   uuid::Uuid,
-  walkdir::WalkDir,
 };
 
+mod arguments;
 mod assets;
 mod auth;
 mod course_averages;
 mod courses;
 mod documentation;
 mod error;
-mod hash;
 mod instructors;
 mod interactions;
 mod notifications;
-mod object;
 mod options;
 mod reviews;
 mod search;
 mod server;
 mod session_store;
 mod state;
+mod subcommand;
 mod subscriptions;
 mod user;
 
@@ -149,7 +144,7 @@ async fn main() {
 
   dotenv().ok();
 
-  if let Err(error) = Server::parse().run().await {
+  if let Err(error) = Arguments::parse().run().await {
     eprintln!("error: {error}");
 
     if let Error::Internal(error) = error {

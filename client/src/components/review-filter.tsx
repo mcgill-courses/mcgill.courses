@@ -1,7 +1,4 @@
-import { Dispatch, SetStateAction, useEffect, useMemo, useRef } from 'react';
-
-import type { Review } from '../lib/types';
-import type { Course } from '../lib/types';
+import type { Course, Review } from '../lib/types';
 import { uniq } from '../lib/utils';
 import { Autocomplete } from './ui/autocomplete';
 import { ResetButton } from './ui/reset-button';
@@ -17,87 +14,60 @@ const sortTypes = [
   'Most Disliked',
 ] as const;
 
-export type ReviewSortType = (typeof sortTypes)[number];
+type ReviewFilters = {
+  sortBy: (typeof sortTypes)[number];
+  selectedInstructor: string;
+};
+
+export const defaultReviewFilters: ReviewFilters = {
+  sortBy: 'Most Recent',
+  selectedInstructor: '',
+};
+
+export const filterReviews = (
+  reviews: Review[],
+  { sortBy, selectedInstructor }: ReviewFilters
+) =>
+  reviews
+    .filter(
+      (review) =>
+        !selectedInstructor ||
+        review.instructors.some(
+          (name) => name.toLowerCase() === selectedInstructor.toLowerCase()
+        )
+    )
+    .sort((a, b) => {
+      switch (sortBy) {
+        case 'Most Recent':
+          return parseInt(b.timestamp, 10) - parseInt(a.timestamp, 10);
+        case 'Least Recent':
+          return parseInt(a.timestamp, 10) - parseInt(b.timestamp, 10);
+        case 'Highest Rating':
+          return b.rating - a.rating;
+        case 'Lowest Rating':
+          return a.rating - b.rating;
+        case 'Hardest':
+          return b.difficulty - a.difficulty;
+        case 'Easiest':
+          return a.difficulty - b.difficulty;
+        case 'Most Liked':
+          return b.likes - a.likes;
+        case 'Most Disliked':
+          return a.likes - b.likes;
+      }
+    });
 
 type ReviewFilterProps = {
   course: Course;
-  allReviews: Review[];
-  sortBy: ReviewSortType;
-  selectedInstructor: string;
-  setReviews: Dispatch<SetStateAction<Review[]>>;
-  setShowAllReviews: Dispatch<SetStateAction<boolean>>;
-  setSelectedInstructor: Dispatch<SetStateAction<string>>;
-  setSortBy: Dispatch<SetStateAction<ReviewSortType>>;
+  filters: ReviewFilters;
+  onChange: (filters: ReviewFilters) => void;
 };
 
 export const ReviewFilter = ({
   course,
-  allReviews,
-  sortBy,
-  selectedInstructor,
-  setReviews,
-  setShowAllReviews,
-  setSortBy,
-  setSelectedInstructor,
+  filters,
+  onChange,
 }: ReviewFilterProps) => {
-  const previousSortRef = useRef<ReviewSortType>(sortBy);
-  const previousInstructorRef = useRef<string>(selectedInstructor);
-
-  useEffect(() => {
-    setReviews(
-      allReviews
-        .filter(
-          (review: Review) =>
-            selectedInstructor === '' ||
-            review.instructors
-              .map((ins) => ins.toLowerCase())
-              .includes(selectedInstructor.toLowerCase())
-        )
-        .sort((a: Review, b: Review) => {
-          switch (sortBy) {
-            case 'Most Recent':
-              return parseInt(b.timestamp, 10) - parseInt(a.timestamp, 10);
-            case 'Least Recent':
-              return parseInt(a.timestamp, 10) - parseInt(b.timestamp, 10);
-            case 'Highest Rating':
-              return b.rating - a.rating;
-            case 'Lowest Rating':
-              return a.rating - b.rating;
-            case 'Hardest':
-              return b.difficulty - a.difficulty;
-            case 'Easiest':
-              return a.difficulty - b.difficulty;
-            case 'Most Liked':
-              return b.likes - a.likes;
-            case 'Most Disliked':
-              return a.likes - b.likes;
-            default:
-              return parseInt(b.timestamp, 10) - parseInt(a.timestamp, 10);
-          }
-        })
-    );
-
-    const sortChanged = previousSortRef.current !== sortBy;
-
-    const instructorChanged =
-      previousInstructorRef.current !== selectedInstructor;
-
-    if (sortChanged || instructorChanged) {
-      setShowAllReviews(false);
-    }
-
-    previousSortRef.current = sortBy;
-    previousInstructorRef.current = selectedInstructor;
-  }, [sortBy, selectedInstructor, allReviews]);
-
-  const reset = () => {
-    setSortBy('Most Recent');
-    setSelectedInstructor('');
-  };
-
-  useEffect(reset, [course]);
-
-  const sorts = useMemo(() => sortTypes.slice(), []);
   const uniqueInstructors = uniq(course.instructors.map((ins) => ins.name));
 
   return (
@@ -111,9 +81,9 @@ export const ReviewFilter = ({
               </h2>
               <div className='relative z-10'>
                 <Autocomplete
-                  options={sorts}
-                  value={sortBy}
-                  setValue={(val: string) => setSortBy(val as ReviewSortType)}
+                  options={sortTypes}
+                  value={filters.sortBy}
+                  setValue={(sortBy) => onChange({ ...filters, sortBy })}
                 />
               </div>
             </div>
@@ -124,8 +94,10 @@ export const ReviewFilter = ({
               <div className='relative z-10'>
                 <Autocomplete
                   options={uniqueInstructors}
-                  value={selectedInstructor}
-                  setValue={setSelectedInstructor}
+                  value={filters.selectedInstructor}
+                  setValue={(selectedInstructor) =>
+                    onChange({ ...filters, selectedInstructor })
+                  }
                 />
               </div>
             </div>
@@ -133,7 +105,7 @@ export const ReviewFilter = ({
         </div>
         <ResetButton
           className='xs:static xs:mt-6 absolute -top-2 right-2'
-          onClear={reset}
+          onClear={() => onChange(defaultReviewFilters)}
         />
       </div>
     </div>

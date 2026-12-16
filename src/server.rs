@@ -1,25 +1,11 @@
 use super::*;
 
-#[derive(Parser)]
+#[derive(Args, Debug)]
 pub(crate) struct Server {
-  #[clap(long, default_value = "courses.json")]
-  source: PathBuf,
-  #[clap(long, help = "Directory to serve assets from")]
+  #[arg(long, help = "Directory to serve assets from")]
   asset_dir: Option<PathBuf>,
-  #[clap(long, default_value = "8000", help = "Port to listen on")]
+  #[arg(long, default_value = "8000", help = "Port to listen on")]
   port: u16,
-  #[clap(long, default_value = "admin", help = "Database name")]
-  db_name: String,
-  #[clap(long, default_value = "false", help = "Seed latest courses only")]
-  latest_courses: bool,
-  #[clap(long, default_value = "false", help = "Enable multithreaded seeding")]
-  multithreaded: bool,
-  #[clap(long, default_value = "false", help = "Initialize the database")]
-  initialize: bool,
-  #[clap(long, default_value = "false", help = "Skip course seeding")]
-  skip_courses: bool,
-  #[clap(long, default_value = "false", help = "Skip review seeding")]
-  skip_reviews: bool,
 }
 
 #[derive(Debug)]
@@ -34,57 +20,12 @@ struct AppConfig<'a> {
 }
 
 impl Server {
-  pub(crate) async fn run(self) -> Result {
+  pub(crate) async fn run(self, options: Options) -> Result {
+    let db = Db::connect(&options.db_name).await?;
+
     let addr = SocketAddr::from(([0, 0, 0, 0], self.port));
 
     info!("Listening on port: {}", addr.port());
-
-    let db = Arc::new(Db::connect(&self.db_name).await?);
-
-    if self.initialize {
-      let source_hash = self.source.hash()?;
-
-      let client = if env::var("ENV").is_ok_and(|env| env == "production") {
-        Some(S3Client::new(
-          &aws_config::defaults(BehaviorVersion::latest())
-            .region(Region::new("us-east-1"))
-            .load()
-            .await,
-        ))
-      } else {
-        None
-      };
-
-      let prev_hash = match client {
-        Some(ref client) => client.get("mcgill.courses", "source-hash").await?,
-        None => None,
-      };
-
-      if Some(&source_hash) != prev_hash.as_ref() {
-        let clone = db.clone();
-
-        if let Some(client) = client {
-          client
-            .put("mcgill.courses", "source-hash", source_hash)
-            .await?;
-        }
-
-        tokio::spawn(async move {
-          if let Err(error) = clone
-            .initialize(InitializeOptions {
-              latest_courses: self.latest_courses,
-              multithreaded: self.multithreaded,
-              skip_courses: self.skip_courses,
-              skip_reviews: self.skip_reviews,
-              source: self.source,
-            })
-            .await
-          {
-            error!("error: {error}");
-          }
-        });
-      }
-    }
 
     let assets = self.asset_dir.as_ref().map(|asset_dir| Assets {
       ads: ServeFile::new(asset_dir.join("ads.txt")),
@@ -115,7 +56,7 @@ impl Server {
       authentication: env::var("MCGILL_COURSES_E2E_AUTH").unwrap_or_default()
         == "1"
         && env::var("ENV").unwrap_or_default() != "production",
-      db,
+      db: Arc::new(db),
       rate_limit: true,
       session_store,
     })
