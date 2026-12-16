@@ -1,4 +1,5 @@
 import { Transition } from '@headlessui/react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { m } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -58,21 +59,13 @@ type ReviewInteractionsProps = {
   review: Review;
   interactions: Interaction[];
   setPromptLogin: (_: boolean) => void;
-  updateLikes: (likes: number) => void;
+  updateLikes: (likes: number) => void | Promise<void>;
 };
 
-const interactionToNum = (kind: InteractionKind) => {
+const voteValue = (kind?: InteractionKind) => {
+  if (!kind) return 0;
+
   return kind === InteractionKind.Like ? 1 : -1;
-};
-
-const getLikeChange = (
-  before: InteractionKind | undefined | null,
-  after: InteractionKind
-) => {
-  if (!before) return interactionToNum(after);
-  if (before === after) return 0;
-
-  return interactionToNum(after) * 2;
 };
 
 const ReviewInteractions = ({
@@ -82,128 +75,74 @@ const ReviewInteractions = ({
   updateLikes,
 }: ReviewInteractionsProps) => {
   const user = useAuth();
-
-  const getUserInteractionKind = (
-    interactions: Interaction[]
-  ): InteractionKind | undefined => {
-    const interaction = interactions.find(
-      (interaction: Interaction) => interaction.userId === review.userId
-    );
-
-    return interaction?.kind;
-  };
-
-  const [kind, setKind] = useState<InteractionKind | undefined | null>(
-    undefined
-  );
-
-  useEffect(
-    () => setKind(getUserInteractionKind(interactions)),
-    [interactions]
-  );
+  const queryClient = useQueryClient();
 
   const { courseId, userId, likes } = review;
+  const kind = interactions.find((entry) => entry.userId === userId)?.kind;
 
-  const refreshInteractions = async () => {
-    try {
-      const payload = await api.getInteractions(courseId, userId);
-      setKind(payload.kind);
-    } catch (err: unknown) {
-      toast.error(String(err));
-    }
-  };
-
-  const addInteraction = async (interactionKind: InteractionKind) => {
-    try {
-      await api.addInteraction(interactionKind, courseId, userId);
-      const change = getLikeChange(kind, interactionKind);
-      updateLikes(review.likes + change);
-
-      await refreshInteractions();
+  const vote = useMutation({
+    mutationFn: (next?: InteractionKind) =>
+      next
+        ? api.addInteraction(next, courseId, userId)
+        : api.removeInteraction(courseId, userId),
+    onSuccess: async (_, next) => {
+      const action = next ? `${next}d review` : 'removed interaction';
 
       toast.success(
-        `Successfully ${interactionKind}d review for ${spliceCourseCode(
-          courseId,
-          ' '
-        )}`
+        `Successfully ${action} for ${spliceCourseCode(courseId, ' ')}`
       );
-    } catch (err: unknown) {
-      toast.error(String(err));
-    }
-  };
 
-  const removeInteraction = async () => {
-    try {
-      await api.removeInteraction(courseId, userId);
-      if (!kind) {
-        throw new Error("Can't remove interaction that doesn't exist.");
+      for (const key of [
+        'likedReviews',
+        'userReviews',
+        'reviews',
+        'instructor',
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
       }
-      updateLikes(review.likes - interactionToNum(kind));
 
-      await refreshInteractions();
+      await updateLikes(likes + voteValue(next) - voteValue(kind));
+    },
+    onError: (error) => toast.error(String(error)),
+  });
 
-      toast.success(
-        `Successfully removed interaction for ${spliceCourseCode(
-          courseId,
-          ' '
-        )}`
-      );
-    } catch (err: unknown) {
-      toast.error(String(err));
-    }
-  };
-
-  const displayLoginPrompt = () => {
-    setPromptLogin(true);
-    setTimeout(() => setPromptLogin(false), 3000);
-  };
-
-  const handleLike = () => {
+  const toggle = (next: InteractionKind) => {
     if (!user) {
-      displayLoginPrompt();
-    } else if (kind === InteractionKind.Like) {
-      removeInteraction();
-    } else {
-      addInteraction(InteractionKind.Like);
-    }
-  };
+      setPromptLogin(true);
+      setTimeout(() => setPromptLogin(false), 3000);
 
-  const handleDislike = () => {
-    if (!user) {
-      displayLoginPrompt();
-    } else if (kind === InteractionKind.Dislike) {
-      removeInteraction();
-    } else {
-      addInteraction(InteractionKind.Dislike);
+      return;
     }
+
+    vote.mutate(kind === next ? undefined : next);
   };
 
   return (
-    <Fragment>
-      <div className='mb-0.5 flex items-center'>
-        <div className='flex size-8 items-center justify-center rounded-md text-gray-700 focus:outline-none dark:text-white'>
-          <ThumbsUp
-            onClick={handleLike}
-            className={twMerge(
-              'h-4 w-4 cursor-pointer stroke-gray-500',
-              kind === InteractionKind.Like ? 'stroke-red-600' : ''
-            )}
-          />
-        </div>
-        <span className='text-sm font-bold text-gray-700 dark:text-white'>
-          {likes}
-        </span>
-        <div className='flex size-8 items-center justify-center rounded-md text-gray-700 focus:outline-none dark:text-white'>
-          <ThumbsDown
-            onClick={handleDislike}
-            className={twMerge(
-              'h-4 w-4 cursor-pointer stroke-gray-500',
-              kind === InteractionKind.Dislike ? 'stroke-red-600' : ''
-            )}
-          />
-        </div>
-      </div>
-    </Fragment>
+    <div className='mb-0.5 flex items-center'>
+      <button
+        type='button'
+        aria-label='Like review'
+        aria-pressed={kind === InteractionKind.Like}
+        disabled={vote.isPending}
+        onClick={() => toggle(InteractionKind.Like)}
+        className='flex size-8 cursor-pointer items-center justify-center rounded-md text-gray-500 disabled:cursor-wait aria-pressed:text-red-600'
+      >
+        <ThumbsUp className='size-4' />
+      </button>
+      <span className='text-sm font-bold text-gray-700 dark:text-white'>
+        {likes}
+      </span>
+      <button
+        type='button'
+        aria-label='Dislike review'
+        aria-pressed={kind === InteractionKind.Dislike}
+        disabled={vote.isPending}
+        onClick={() => toggle(InteractionKind.Dislike)}
+        className='flex size-8 cursor-pointer items-center justify-center rounded-md text-gray-500 disabled:cursor-wait aria-pressed:text-red-600'
+      >
+        <ThumbsDown className='size-4' />
+      </button>
+    </div>
   );
 };
 
@@ -219,7 +158,7 @@ type CourseReviewProps = {
   openEditReview: () => void;
   review: Review;
   showCourse?: boolean;
-  updateLikes?: (likes: number) => void;
+  updateLikes?: (likes: number) => void | Promise<void>;
 };
 
 export enum ReviewAttachment {
