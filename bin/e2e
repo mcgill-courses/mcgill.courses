@@ -19,11 +19,11 @@ log="$(mktemp -t mcgill-courses-e2e-server.XXXXXX.log)"
 
 cargo build --features e2e
 
-target/debug/server \
-  --db-name "$db_name" \
-  --initialize \
+target/debug/server --db-name "$db_name" seed \
+  --source crates/db/test-seeds/mini.json
+
+target/debug/server --db-name "$db_name" serve \
   --port "$E2E_API_PORT" \
-  --source crates/db/test-seeds/mini.json \
   >"$log" 2>&1 &
 
 server_pid=$!
