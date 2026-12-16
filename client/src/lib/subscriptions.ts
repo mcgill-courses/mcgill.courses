@@ -46,14 +46,18 @@ export const useSubscriptionMutation = (userId?: string) => {
       const subscription = { courseId, userId };
 
       await client.cancelQueries({ queryKey: detail });
+
       client.setQueryData(detail, subscribe ? subscription : null);
       client.setQueryData(list, (previous) => {
         if (!previous) return;
+
         const others = previous.filter((item) => item.courseId !== courseId);
+
         return subscribe ? [...others, subscription] : others;
       });
 
       const course = spliceCourseCode(courseId, ' ');
+
       toast.success(
         subscribe
           ? `Subscribed to course ${course}`
@@ -68,6 +72,7 @@ export const useSubscriptionMutation = (userId?: string) => {
     },
     onError: (_, { courseId, subscribe }) => {
       const course = spliceCourseCode(courseId, ' ');
+
       toast.error(
         subscribe
           ? `Failed to subscribe to course ${course}`

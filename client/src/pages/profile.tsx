@@ -155,6 +155,7 @@ export const Profile = () => {
 
   const subscriptions = useQuery(subscriptionsQuery(user?.id));
   const mutation = useSubscriptionMutation(user?.id);
+
   const queries = [reviews, likes, subscriptions];
   const selected = queries[selectedTabIndex];
 

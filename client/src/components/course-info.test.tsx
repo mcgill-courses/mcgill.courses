@@ -107,6 +107,7 @@ describe('CourseInfo', () => {
 
   it('subscribes and invalidates the profile list', async () => {
     getSubscriptionMock.mockResolvedValue(null);
+
     const { queryClient } = renderCourseInfo();
     const key = ['subscriptions', defaultUser.id];
     queryClient.setQueryData(key, []);
@@ -114,12 +115,15 @@ describe('CourseInfo', () => {
     const subscribe = screen.getByRole('button', {
       name: 'Subscribe to COMP 202',
     });
+
     await waitFor(() => expect(subscribe).toBeEnabled());
+
     await userEvent.click(subscribe);
 
     expect(
       await screen.findByRole('button', { name: 'Unsubscribe from COMP 202' })
     ).toBeInTheDocument();
+
     expect(api.addSubscription).toHaveBeenCalledWith(baseCourse._id);
     expect(queryClient.getQueryData(key)).toEqual([
       { courseId: baseCourse._id, userId: defaultUser.id },
@@ -133,6 +137,7 @@ describe('CourseInfo', () => {
       courseId: baseCourse._id,
       userId: defaultUser.id,
     });
+
     const { queryClient } = renderCourseInfo();
     const key = ['notifications', defaultUser.id];
     queryClient.setQueryData(key, []);
@@ -144,6 +149,7 @@ describe('CourseInfo', () => {
     expect(
       await screen.findByRole('button', { name: 'Subscribe to COMP 202' })
     ).toBeInTheDocument();
+
     expect(api.removeSubscription).toHaveBeenCalledWith(baseCourse._id);
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
   });
@@ -156,9 +162,11 @@ describe('CourseInfo', () => {
     vi.mocked(api.removeSubscription).mockRejectedValue(new Error('foo'));
 
     renderCourseInfo();
+
     const unsubscribe = await screen.findByRole('button', {
       name: 'Unsubscribe from COMP 202',
     });
+
     await userEvent.click(unsubscribe);
 
     await waitFor(() =>
@@ -166,6 +174,7 @@ describe('CourseInfo', () => {
         'Failed to unsubscribe from course COMP 202'
       )
     );
+
     expect(unsubscribe).toBeEnabled();
   });
 

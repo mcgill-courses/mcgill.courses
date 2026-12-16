@@ -59,6 +59,7 @@ describe('Profile page', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.resetAllMocks();
+
     vi.mocked(api.getReviews).mockResolvedValue({ reviews: [] });
     vi.mocked(api.getLikedReviews).mockResolvedValue({ reviews: [] });
     vi.mocked(api.getSubscriptions).mockResolvedValue([]);
@@ -75,6 +76,7 @@ describe('Profile page', () => {
         name: 'Open COMP202 and scroll to this review',
       })
     ).toHaveAttribute('href', '/course/comp-202?review=user-1');
+
     expect(screen.getByRole('tab', { name: 'Likes 1' })).toBeInTheDocument();
   });
 
@@ -84,7 +86,9 @@ describe('Profile page', () => {
     renderProfile();
 
     expect(screen.getByRole('status')).toBeInTheDocument();
+
     await userEvent.click(await screen.findByRole('tab', { name: 'Likes 0' }));
+
     expect(
       await screen.findByText('No liked reviews yet.')
     ).toBeInTheDocument();
@@ -99,9 +103,11 @@ describe('Profile page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Failed to fetch your reviews'
     );
+
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('No reviews yet.')).toBeInTheDocument();
+
     expect(api.getLikedReviews).toHaveBeenCalledTimes(1);
     expect(api.getSubscriptions).toHaveBeenCalledTimes(1);
   });
