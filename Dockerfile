@@ -46,4 +46,4 @@ COPY --from=server /usr/src/app/target/release/server /usr/local/bin
 
 USER app
 
-CMD ["server", "--asset-dir", "assets", "--db-name", "mcgill-courses"]
+CMD ["server", "--db-name", "mcgill-courses", "serve", "--asset-dir", "assets"]

@@ -1,10 +1,10 @@
 use super::*;
 
-#[derive(Args)]
+#[derive(Args, Debug)]
 pub(crate) struct Server {
-  #[clap(long, help = "Directory to serve assets from")]
+  #[arg(long, help = "Directory to serve assets from")]
   asset_dir: Option<PathBuf>,
-  #[clap(long, default_value = "8000", help = "Port to listen on")]
+  #[arg(long, default_value = "8000", help = "Port to listen on")]
   port: u16,
 }
 

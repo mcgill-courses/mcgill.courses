@@ -1,13 +1,16 @@
 use {
   crate::{
+    arguments::Arguments,
     assets::Assets,
     auth::{AuthRedirect, COOKIE_NAME, MCGILL_TENANT_ID, OAuthClient},
     documentation::Documentation,
     error::Error,
     options::Options,
+    seeder::Seeder,
     server::Server,
     session_store::MongodbSessionStore,
     state::State,
+    subcommand::Subcommand,
     user::User,
   },
   anyhow::anyhow,
@@ -30,7 +33,7 @@ use {
   },
   base64::{Engine, engine::general_purpose::STANDARD},
   chrono::prelude::*,
-  clap::{Args, Parser, Subcommand},
+  clap::{Args, Parser},
   db::Db,
   dotenv::dotenv,
   http::{
@@ -95,6 +98,7 @@ use {
   uuid::Uuid,
 };
 
+mod arguments;
 mod assets;
 mod auth;
 mod course_averages;
@@ -107,9 +111,11 @@ mod notifications;
 mod options;
 mod reviews;
 mod search;
+mod seeder;
 mod server;
 mod session_store;
 mod state;
+mod subcommand;
 mod subscriptions;
 mod user;
 
@@ -140,7 +146,7 @@ async fn main() {
 
   dotenv().ok();
 
-  if let Err(error) = Options::parse().run().await {
+  if let Err(error) = Arguments::parse().run().await {
     eprintln!("error: {error}");
 
     if let Error::Internal(error) = error {

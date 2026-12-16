@@ -45,4 +45,5 @@ jobs:
           source="$(mktemp -d)"
           cp "$latest" seed/course-averages.json "$source/"
 
-          target/debug/server seed --db-name mcgill-courses --source "$source" --latest-courses --skip-reviews
+          target/debug/server --db-name mcgill-courses seed \
+            --source "$source" --latest-courses --skip-reviews
