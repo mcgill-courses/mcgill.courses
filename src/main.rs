@@ -4,6 +4,7 @@ use {
     auth::{AuthRedirect, COOKIE_NAME, MCGILL_TENANT_ID, OAuthClient},
     documentation::Documentation,
     error::Error,
+    options::Options,
     server::Server,
     session_store::MongodbSessionStore,
     state::State,
@@ -29,7 +30,7 @@ use {
   },
   base64::{Engine, engine::general_purpose::STANDARD},
   chrono::prelude::*,
-  clap::Parser,
+  clap::{Args, Parser, Subcommand},
   db::Db,
   dotenv::dotenv,
   http::{
@@ -139,7 +140,7 @@ async fn main() {
 
   dotenv().ok();
 
-  if let Err(error) = Server::parse().run().await {
+  if let Err(error) = Options::parse().run().await {
     eprintln!("error: {error}");
 
     if let Error::Internal(error) = error {

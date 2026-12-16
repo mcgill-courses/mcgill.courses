@@ -67,7 +67,7 @@ forbid:
 
 [group: 'setup']
 initialize *args: restart-services
-  cargo run -- --source=seed --initialize --db-name=mcgill-courses {{ args }}
+  cargo run -- seed --db-name=mcgill-courses {{ args }}
 
 [group: 'setup']
 install-dev-deps:

@@ -1,25 +1,11 @@
 use super::*;
 
-#[derive(Parser)]
+#[derive(Args)]
 pub(crate) struct Server {
-  #[clap(long, default_value = "courses.json")]
-  source: PathBuf,
   #[clap(long, help = "Directory to serve assets from")]
   asset_dir: Option<PathBuf>,
   #[clap(long, default_value = "8000", help = "Port to listen on")]
   port: u16,
-  #[clap(long, default_value = "admin", help = "Database name")]
-  db_name: String,
-  #[clap(long, default_value = "false", help = "Seed latest courses only")]
-  latest_courses: bool,
-  #[clap(long, default_value = "false", help = "Enable multithreaded seeding")]
-  multithreaded: bool,
-  #[clap(long, default_value = "false", help = "Initialize the database")]
-  initialize: bool,
-  #[clap(long, default_value = "false", help = "Skip course seeding")]
-  skip_courses: bool,
-  #[clap(long, default_value = "false", help = "Skip review seeding")]
-  skip_reviews: bool,
 }
 
 #[derive(Debug)]
@@ -34,35 +20,10 @@ struct AppConfig<'a> {
 }
 
 impl Server {
-  pub(crate) async fn run(self) -> Result {
+  pub(crate) async fn run(self, db: Db) -> Result {
     let addr = SocketAddr::from(([0, 0, 0, 0], self.port));
 
     info!("Listening on port: {}", addr.port());
-
-    let db = Arc::new(Db::connect(&self.db_name).await?);
-
-    if self.initialize {
-      let db = db.clone();
-      let options = InitializeOptions {
-        latest_courses: self.latest_courses,
-        multithreaded: self.multithreaded,
-        skip_courses: self.skip_courses,
-        skip_reviews: self.skip_reviews,
-        source: self.source,
-      };
-
-      tokio::spawn(async move {
-        let result = if env::var("ENV").is_ok_and(|env| env == "production") {
-          db.initialize_if_changed(options).await
-        } else {
-          db.initialize(options).await
-        };
-
-        if let Err(error) = result {
-          error!("error: {error}");
-        }
-      });
-    }
 
     let assets = self.asset_dir.as_ref().map(|asset_dir| Assets {
       ads: ServeFile::new(asset_dir.join("ads.txt")),
@@ -93,7 +54,7 @@ impl Server {
       authentication: env::var("MCGILL_COURSES_E2E_AUTH").unwrap_or_default()
         == "1"
         && env::var("ENV").unwrap_or_default() != "production",
-      db,
+      db: Arc::new(db),
       rate_limit: true,
       session_store,
     })

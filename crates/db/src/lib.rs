@@ -16,7 +16,6 @@ use {
     results::{CreateIndexResult, DeleteResult, InsertOneResult, UpdateResult},
   },
   serde::{Serialize, de::DeserializeOwned},
-  sha2::{Digest, Sha256},
   std::{
     collections::HashSet, env, fs, num::TryFromIntError, path::PathBuf,
     sync::LazyLock,

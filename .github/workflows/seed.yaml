@@ -1,0 +1,48 @@
+name: Seed courses
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - seed/courses-*.json
+      - seed/course-averages.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seed-courses
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: production
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+
+      - name: Build server
+        run: cargo build --locked --bin server
+
+      - name: Import the latest catalog and course averages
+        env:
+          MONGODB_URL: ${{ secrets.MONGODB_URL }}
+        run: |
+          : "${MONGODB_URL:?Missing MONGODB_URL secret}"
+
+          latest="$(printf '%s\n' seed/courses-????-????.json | sort | tail -n 1)"
+          source="$(mktemp -d)"
+          cp "$latest" seed/course-averages.json "$source/"
+
+          target/debug/server seed --db-name mcgill-courses --source "$source" --latest-courses --skip-reviews
