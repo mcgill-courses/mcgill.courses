@@ -20,32 +20,23 @@ impl Initializer {
     Ok(())
   }
 
-  fn collect(&self) -> Result<Vec<(PathBuf, Seed)>> {
-    let paths = if self.options.source.is_file() {
-      vec![self.options.source.clone()]
+  fn collect(&self) -> Result<Vec<Seed>> {
+    Ok(if self.options.source.is_file() {
+      vec![Seed::from_content(
+        self.options.source.clone(),
+        fs::read_to_string(&self.options.source)?,
+      )]
     } else {
       fs::read_dir(&self.options.source)?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<std::io::Result<Vec<_>>>()?
-    };
-
-    let mut seeds = Vec::new();
-
-    for path in paths.into_iter().sorted() {
-      let seed = Seed::read(&path)?;
-
-      match seed {
-        Seed::Courses(_) if self.options.skip_courses => continue,
-        Seed::Reviews(_) if self.options.skip_reviews => continue,
-        Seed::Courses(_) if self.options.latest_courses => {
-          seeds.retain(|(_, seed)| !matches!(seed, Seed::Courses(_)));
-          seeds.insert(0, (path, seed));
-        }
-        _ => seeds.push((path, seed)),
-      }
-    }
-
-    Ok(seeds)
+        .map(|path| -> Result<PathBuf> { Ok(path?.path()) })
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .sorted()
+        .map(|path| -> Result<Seed> {
+          Ok(Seed::from_content(path.clone(), fs::read_to_string(path)?))
+        })
+        .collect::<Result<Vec<_>>>()?
+    })
   }
 
   async fn index(&self) -> Result {
@@ -93,7 +84,7 @@ impl Initializer {
   }
 
   async fn populate<
-    Item: Send,
+    Item: Clone + Send,
     Fut: Future<Output = Result> + Send + 'static,
     F: Fn(Db, Item) -> Fut,
   >(
@@ -101,11 +92,16 @@ impl Initializer {
     items: Vec<Item>,
     runner: F,
   ) -> Result {
-    if self.options.multithreaded {
-      let tasks = items
-        .into_iter()
-        .map(|item| tokio::task::spawn(runner(self.db.clone(), item)));
+    let tasks =
+      self
+        .options
+        .multithreaded
+        .then_some(items.clone().into_iter().map(|item| {
+          let db = self.db.clone();
+          tokio::task::spawn(runner(db, item))
+        }));
 
+    if let Some(tasks) = tasks {
       join_all(tasks)
         .await
         .into_iter()
@@ -122,9 +118,25 @@ impl Initializer {
   async fn seed(&self) -> Result {
     info!("Seeding the database...");
 
-    for (path, seed) in self.collect()? {
+    let mut seeds = self.collect()?;
+
+    if self.options.latest_courses {
+      let courses = seeds
+        .clone()
+        .into_iter()
+        .filter(|seed| matches!(seed, Seed::Courses(_)))
+        .collect::<Vec<Seed>>();
+
+      seeds.retain(|seed| !matches!(seed, Seed::Courses(_)));
+
+      if let Some(last) = courses.last() {
+        seeds.insert(0, last.clone());
+      }
+    }
+
+    for seed in seeds {
       match seed {
-        Seed::CourseAverages(course_averages) => {
+        Seed::CourseAverages((path, course_averages)) => {
           info!("Seeding course averages from {}...", path.display());
 
           let runner = |db: Db, item: CourseAverage| async move {
@@ -134,15 +146,13 @@ impl Initializer {
 
           self.populate(course_averages, runner).await?;
         }
-        Seed::Courses(courses) => {
+        Seed::Courses((path, courses)) if !self.options.skip_courses => {
           info!("Seeding courses from {}...", path.display());
 
           let runner = |db: Db, item: Course| async move {
-            let instructors = item.instructors.clone();
+            db.add_course(item.clone()).await?;
 
-            db.add_course(item).await?;
-
-            for instructor in instructors {
+            for instructor in item.instructors {
               db.add_instructor(instructor).await?;
             }
 
@@ -151,7 +161,7 @@ impl Initializer {
 
           self.populate(courses, runner).await?;
         }
-        Seed::Reviews(reviews) => {
+        Seed::Reviews((path, reviews)) if !self.options.skip_reviews => {
           info!("Seeding reviews from {}...", path.display());
 
           let runner = |db: Db, item: Review| async move {
@@ -163,6 +173,13 @@ impl Initializer {
 
           self.populate(reviews, runner).await?;
         }
+        Seed::Unknown(path) => {
+          warn!(
+            "Unknown seed type encountered from {}, continuing...",
+            path.display()
+          );
+        }
+        _ => continue,
       }
     }
 

@@ -12,8 +12,6 @@ pub enum Error {
   Io(#[from] std::io::Error),
   #[error("invalid course term: {0}")]
   InvalidCourseTerm(String),
-  #[error("invalid seed file: {}", .0.display())]
-  InvalidSeed(PathBuf),
   #[error("task join error: {0}")]
   Join(#[from] JoinError),
   #[error("json error: {0}")]
