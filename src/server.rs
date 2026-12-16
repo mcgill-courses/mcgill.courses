@@ -42,48 +42,26 @@ impl Server {
     let db = Arc::new(Db::connect(&self.db_name).await?);
 
     if self.initialize {
-      let source_hash = self.source.hash()?;
-
-      let client = if env::var("ENV").is_ok_and(|env| env == "production") {
-        Some(S3Client::new(
-          &aws_config::defaults(BehaviorVersion::latest())
-            .region(Region::new("us-east-1"))
-            .load()
-            .await,
-        ))
-      } else {
-        None
+      let db = db.clone();
+      let options = InitializeOptions {
+        latest_courses: self.latest_courses,
+        multithreaded: self.multithreaded,
+        skip_courses: self.skip_courses,
+        skip_reviews: self.skip_reviews,
+        source: self.source,
       };
 
-      let prev_hash = match client {
-        Some(ref client) => client.get("mcgill.courses", "source-hash").await?,
-        None => None,
-      };
+      tokio::spawn(async move {
+        let result = if env::var("ENV").is_ok_and(|env| env == "production") {
+          db.initialize_if_changed(options).await
+        } else {
+          db.initialize(options).await
+        };
 
-      if Some(&source_hash) != prev_hash.as_ref() {
-        let clone = db.clone();
-
-        if let Some(client) = client {
-          client
-            .put("mcgill.courses", "source-hash", source_hash)
-            .await?;
+        if let Err(error) = result {
+          error!("error: {error}");
         }
-
-        tokio::spawn(async move {
-          if let Err(error) = clone
-            .initialize(InitializeOptions {
-              latest_courses: self.latest_courses,
-              multithreaded: self.multithreaded,
-              skip_courses: self.skip_courses,
-              skip_reviews: self.skip_reviews,
-              source: self.source,
-            })
-            .await
-          {
-            error!("error: {error}");
-          }
-        });
-      }
+      });
     }
 
     let assets = self.asset_dir.as_ref().map(|asset_dir| Assets {

@@ -11,8 +11,10 @@ impl Db {
   const COURSE_COLLECTION: &'static str = "courses";
   const INSTRUCTOR_COLLECTION: &'static str = "instructors";
   const INTERACTION_COLLECTION: &'static str = "interactions";
+  const METADATA_COLLECTION: &'static str = "metadata";
   const NOTIFICATION_COLLECTION: &'static str = "notifications";
   const REVIEW_COLLECTION: &'static str = "reviews";
+  const SEED_SCHEMA_VERSION: i32 = 1;
   const SUBSCRIPTION_COLLECTION: &'static str = "subscriptions";
 
   #[tracing::instrument(name = "db_connect", skip_all, fields(db_name = %db_name))]
@@ -45,7 +47,40 @@ impl Db {
   }
 
   pub async fn initialize(&self, options: InitializeOptions) -> Result {
-    Initializer::new(self.clone(), options).run().await
+    let initializer = Initializer::new(self.clone(), options);
+    initializer.run(initializer.sources()?).await
+  }
+
+  pub async fn initialize_if_changed(
+    &self,
+    options: InitializeOptions,
+  ) -> Result {
+    let initializer = Initializer::new(self.clone(), options);
+    let sources = initializer.sources()?;
+    let metadata = self
+      .database
+      .collection::<Document>(Self::METADATA_COLLECTION);
+    let mut seed = doc! {
+      "_id": "course-seed",
+      "hash": initializer.hash(&sources),
+      "schemaVersion": Self::SEED_SCHEMA_VERSION,
+    };
+
+    if metadata.find_one(seed.clone()).await?.is_some() {
+      info!("Course seed is up to date");
+      return Ok(());
+    }
+
+    initializer.run(sources).await?;
+
+    seed.insert("initializedAt", bson::DateTime::now());
+
+    metadata
+      .replace_one(doc! { "_id": "course-seed" }, seed)
+      .upsert(true)
+      .await?;
+
+    Ok(())
   }
 
   pub async fn courses(
@@ -1307,6 +1342,78 @@ mod tests {
     let db = Db::connect(&db_name).await.unwrap();
 
     assert_eq!(db.courses(None, None, None).await.unwrap().len(), 1);
+  }
+
+  #[tokio::test]
+  async fn seed_metadata_tracks_successful_initializations() {
+    let TestContext { db, .. } = TestContext::new().await;
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("foo.json");
+    let metadata = db.database.collection::<Document>("metadata");
+    let filter = doc! { "_id": "course-seed" };
+    let initialize = || {
+      db.initialize_if_changed(InitializeOptions {
+        source: directory.path().to_path_buf(),
+        ..Default::default()
+      })
+    };
+
+    fs::write(&path, get_content("before_update.json")).unwrap();
+    initialize().await.unwrap();
+
+    let seed = metadata.find_one(filter.clone()).await.unwrap().unwrap();
+    let initialized_at = seed.get_datetime("initializedAt").unwrap();
+    let hash = seed.get_binary_generic("hash").unwrap();
+
+    assert_eq!(
+      seed,
+      doc! {
+        "_id": "course-seed",
+        "hash": bson::Binary {
+          subtype: bson::spec::BinarySubtype::Generic,
+          bytes: hash.clone(),
+        },
+        "schemaVersion": Db::SEED_SCHEMA_VERSION,
+        "initializedAt": initialized_at,
+      }
+    );
+
+    let courses = db.database.collection::<Course>("courses");
+    courses.delete_many(doc! {}).await.unwrap();
+    initialize().await.unwrap();
+    assert_eq!(db.course_count().await.unwrap(), 0);
+
+    metadata
+      .update_one(filter.clone(), doc! { "$set": { "schemaVersion": 0 } })
+      .await
+      .unwrap();
+    initialize().await.unwrap();
+    assert_eq!(db.course_count().await.unwrap(), 2);
+
+    let previous = metadata.find_one(filter.clone()).await.unwrap().unwrap();
+    fs::write(&path, "foo").unwrap();
+    assert_eq!(
+      initialize().await.unwrap_err().to_string(),
+      format!("invalid seed file: {}", path.display())
+    );
+    assert_eq!(
+      metadata.find_one(filter.clone()).await.unwrap(),
+      Some(previous)
+    );
+
+    fs::write(&path, get_content("update.json")).unwrap();
+    initialize().await.unwrap();
+    assert_eq!(db.course_count().await.unwrap(), 3);
+    assert_ne!(
+      metadata
+        .find_one(filter)
+        .await
+        .unwrap()
+        .unwrap()
+        .get_binary_generic("hash")
+        .unwrap(),
+      hash
+    );
   }
 
   #[tokio::test(flavor = "multi_thread")]

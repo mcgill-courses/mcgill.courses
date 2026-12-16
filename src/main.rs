@@ -4,8 +4,6 @@ use {
     auth::{AuthRedirect, COOKIE_NAME, MCGILL_TENANT_ID, OAuthClient},
     documentation::Documentation,
     error::Error,
-    hash::Hash,
-    object::Object,
     server::Server,
     session_store::MongodbSessionStore,
     state::State,
@@ -15,8 +13,6 @@ use {
   async_session::{
     Result as SessionResult, Session, SessionStore, async_trait,
   },
-  aws_config::{BehaviorVersion, Region},
-  aws_sdk_s3::{Client as S3Client, primitives::ByteStream},
   axum::{
     BoxError, Json, RequestPartsExt,
     body::Body,
@@ -56,15 +52,12 @@ use {
     RedirectUrl, Scope, TokenUrl, basic::BasicClient,
   },
   serde::{Deserialize, Serialize},
-  sha2::{Digest, Sha256},
   std::{
     backtrace::BacktraceStatus,
     convert::Infallible,
     env,
     fmt::{self, Display, Formatter},
     fs,
-    fs::File,
-    io::Read,
     net::SocketAddr,
     path::PathBuf,
     process,
@@ -99,7 +92,6 @@ use {
   },
   utoipa_scalar::{Scalar, Servable},
   uuid::Uuid,
-  walkdir::WalkDir,
 };
 
 mod assets;
@@ -108,11 +100,9 @@ mod course_averages;
 mod courses;
 mod documentation;
 mod error;
-mod hash;
 mod instructors;
 mod interactions;
 mod notifications;
-mod object;
 mod options;
 mod reviews;
 mod search;

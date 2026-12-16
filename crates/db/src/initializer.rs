@@ -14,29 +14,49 @@ impl Initializer {
     Self { db, options }
   }
 
-  pub(crate) async fn run(&self) -> Result {
-    self.index().await?;
-    self.seed().await?;
-    Ok(())
+  pub(crate) fn sources(&self) -> Result<Vec<(PathBuf, String)>> {
+    let source = &self.options.source;
+
+    if source.is_file() {
+      return Ok(vec![(source.clone(), fs::read_to_string(source)?)]);
+    }
+
+    fs::read_dir(source)?
+      .map(|entry| entry.map(|entry| entry.path()))
+      .collect::<std::io::Result<Vec<_>>>()?
+      .into_iter()
+      .sorted()
+      .map(|path| {
+        let content = fs::read_to_string(&path)?;
+        Ok((path, content))
+      })
+      .collect()
   }
 
-  fn collect(&self) -> Result<Vec<Seed>> {
-    Ok(if self.options.source.is_file() {
-      vec![Seed::from_content(
-        self.options.source.clone(),
-        fs::read_to_string(&self.options.source)?,
-      )]
-    } else {
-      fs::read_dir(&self.options.source)?
-        .map(|path| -> Result<PathBuf> { Ok(path?.path()) })
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .sorted()
-        .map(|path| -> Result<Seed> {
-          Ok(Seed::from_content(path.clone(), fs::read_to_string(path)?))
-        })
-        .collect::<Result<Vec<_>>>()?
-    })
+  pub(crate) fn hash(&self, sources: &[(PathBuf, String)]) -> bson::Binary {
+    let mut hash = Sha256::new();
+
+    hash.update([
+      u8::from(self.options.latest_courses),
+      u8::from(self.options.skip_courses),
+      u8::from(self.options.skip_reviews),
+    ]);
+
+    for (path, content) in sources {
+      let name = path.file_name().unwrap_or_default();
+      hash.update(Sha256::digest(name.as_encoded_bytes()));
+      hash.update(Sha256::digest(content.as_bytes()));
+    }
+
+    bson::Binary {
+      subtype: bson::spec::BinarySubtype::Generic,
+      bytes: hash.finalize().to_vec(),
+    }
+  }
+
+  pub(crate) async fn run(&self, sources: Vec<(PathBuf, String)>) -> Result {
+    self.index().await?;
+    self.seed(sources).await
   }
 
   async fn index(&self) -> Result {
@@ -115,10 +135,13 @@ impl Initializer {
     Ok(())
   }
 
-  async fn seed(&self) -> Result {
+  async fn seed(&self, sources: Vec<(PathBuf, String)>) -> Result {
     info!("Seeding the database...");
 
-    let mut seeds = self.collect()?;
+    let mut seeds = sources
+      .into_iter()
+      .map(|(path, content)| Seed::from_content(path, content))
+      .collect::<Vec<_>>();
 
     if self.options.latest_courses {
       let courses = seeds
@@ -172,6 +195,11 @@ impl Initializer {
           };
 
           self.populate(reviews, runner).await?;
+        }
+        Seed::Unknown(path)
+          if path.extension().is_some_and(|ext| ext == "json") =>
+        {
+          return Err(Error::InvalidSeed(path));
         }
         Seed::Unknown(path) => {
           warn!(
