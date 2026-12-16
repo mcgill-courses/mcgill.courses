@@ -1,188 +1,116 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { vi } from 'vitest';
-import type { Mock } from 'vitest';
+import type { PropsWithChildren } from 'react';
+import { HelmetProvider } from 'react-helmet-async';
+import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { afterEach, it, vi } from 'vitest';
 
-import { api } from '../lib/api';
-import type { Course, Review } from '../lib/types';
 import { getCurrentTerm, getCurrentTerms } from '../lib/utils';
+import { AuthContext } from '../providers/auth-provider';
+import QueryProvider from '../providers/query-provider';
 import { Instructor } from './instructor';
 
-const courseReviewMock = vi.hoisted(() =>
-  vi.fn((props: any) => (
-    <div
-      data-testid={`instructor-review-${props.review.userId}`}
-      data-attachment={props.attachment}
-    >
-      {props.review.content}
-    </div>
-  ))
-);
-
-vi.mock('../components/course-review', () => ({
-  CourseReview: courseReviewMock,
-  ReviewAttachment: {
-    ScrollButton: 'scrollButton',
-    CopyButton: 'copyButton',
-  },
-}));
-
-vi.mock('../components/review-empty-prompt', () => ({
-  ReviewEmptyPrompt: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid='empty'>{children}</div>
-  ),
-}));
-
-vi.mock('../components/course-info-stats', () => ({
-  CourseInfoStats: () => <div data-testid='course-info-stats' />,
-}));
-
 vi.mock('../components/layout', () => ({
-  Layout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Layout: ({ children }: PropsWithChildren) => children,
 }));
 
-vi.mock('react-helmet-async', () => ({
-  Helmet: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  HelmetProvider: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  ),
-}));
+const renderInstructor = () => {
+  const router = createMemoryRouter(
+    [{ path: '/instructor/:name', element: <Instructor /> }],
+    { initialEntries: ['/instructor/foo'] }
+  );
 
-vi.mock('./loading', () => ({
-  Loading: () => <div data-testid='loading' />,
-}));
+  render(
+    <HelmetProvider>
+      <QueryProvider>
+        <AuthContext.Provider value={{ id: 'foo', mail: 'foo@example.com' }}>
+          <RouterProvider router={router} />
+        </AuthContext.Provider>
+      </QueryProvider>
+    </HelmetProvider>
+  );
 
-vi.mock('./not-found', () => ({
-  NotFound: () => <div data-testid='not-found' />,
-}));
+  return router;
+};
 
-vi.mock('../hooks/use-auth', () => ({
-  useAuth: () => ({ id: 'user-0' }),
-}));
-
-vi.mock('sonner', () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-  },
-}));
-
-vi.mock('../lib/api', () => ({
-  api: {
-    getInstructor: vi.fn(),
-  },
-}));
-
-const getInstructorMock = api.getInstructor as Mock;
-
-const createCourse = (_id: string, title: string, term: string): Course => ({
-  _id,
-  title,
-  description: 'foo',
-  subject: _id.slice(0, 4),
-  code: _id.slice(4),
-  credits: '3',
-  url: '',
-  department: 'foo',
-  faculty: 'foo',
-  terms: [term],
-  instructors: [{ name: 'Instructor Name', term }],
-  prerequisites: [],
-  corequisites: [],
-  leadingTo: [],
-  restrictions: '',
-  schedule: [],
-  avgRating: 0,
-  avgDifficulty: 0,
-  reviewCount: 0,
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
-describe('Instructor page', () => {
-  beforeEach(() => {
-    courseReviewMock.mockClear();
-    getInstructorMock.mockReset();
-  });
+it('links to every review by the same user across courses', async () => {
+  const reviews = ['COMP202', 'COMP303'].map((courseId) => ({
+    content: 'bar',
+    courseId,
+    difficulty: 3,
+    instructors: ['foo'],
+    likes: 0,
+    rating: 4,
+    timestamp: '1700000000000',
+    userId: 'foo',
+  }));
 
-  it('renders instructor reviews with scroll attachments', async () => {
-    const reviews: Review[] = [
-      {
-        content: 'My own review',
-        courseId: 'COMP202',
-        difficulty: 3,
-        instructors: ['Instructor'],
-        likes: 0,
-        rating: 4,
-        timestamp: '1700000000000',
-        userId: 'user-0',
-      },
-      {
-        content: 'Another review',
-        courseId: 'COMP202',
-        difficulty: 2,
-        instructors: ['Instructor'],
-        likes: 1,
-        rating: 5,
-        timestamp: '1700000000001',
-        userId: 'user-1',
-      },
-    ];
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ instructor: { name: 'foo' }, reviews, courses: [] })
+  );
 
-    getInstructorMock.mockResolvedValue({
-      instructor: { name: 'Instructor Name' },
-      reviews,
-      courses: [],
-    });
+  renderInstructor();
 
-    render(
-      <MemoryRouter initialEntries={['/instructor/Instructor%20Name']}>
-        <Routes>
-          <Route path='/instructor/:name' element={<Instructor />} />
-        </Routes>
-      </MemoryRouter>
+  expect(await screen.findByText('2 reviews')).toBeInTheDocument();
+  expect(
+    screen
+      .getAllByRole('link', { name: /scroll to this review/ })
+      .map((link) => link.getAttribute('href'))
+  ).toEqual(['/course/comp-202?review=foo', '/course/comp-303?review=foo']);
+});
+
+it('switches course term tabs and clears the previous instructor when navigating', async () => {
+  const currentTerm = getCurrentTerm();
+  const otherTerm = getCurrentTerms().find((term) => term !== currentTerm)!;
+  const courses = [currentTerm, otherTerm].map((term, index) => ({
+    _id: ['COMP202', 'COMP303'][index],
+    instructors: [{ name: 'foo', term }],
+  }));
+
+  const next = Promise.withResolvers<Response>();
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json({ instructor: { name: 'foo' }, reviews: [], courses })
+    )
+    .mockReturnValueOnce(next.promise);
+
+  const router = renderInstructor();
+
+  expect(await screen.findByText('COMP202')).toBeInTheDocument();
+  expect(screen.queryByText('COMP303')).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('tab', { name: `${otherTerm} 1` }));
+
+  expect(await screen.findByText('COMP303')).toBeInTheDocument();
+  expect(screen.queryByText('COMP202')).not.toBeInTheDocument();
+
+  await act(() => router.navigate('/instructor/bar'));
+  expect(screen.queryByText('COMP303')).not.toBeInTheDocument();
+
+  next.resolve(Response.json({ instructor: null, courses: [], reviews: [] }));
+  expect(
+    await screen.findByRole('heading', { name: '404' })
+  ).toBeInTheDocument();
+});
+
+it('allows retrying failed instructor requests', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(
+      Response.json({ instructor: { name: 'foo' }, reviews: [], courses: [] })
     );
 
-    await waitFor(() => expect(courseReviewMock).toHaveBeenCalled());
-    expect(screen.getByText('2 reviews')).toBeInTheDocument();
+  renderInstructor();
 
-    const attachments = courseReviewMock.mock.calls
-      .slice(-2)
-      .map(([props]) => props.attachment);
-
-    expect(attachments.length).toBe(2);
-    expect(new Set(attachments)).toEqual(new Set(['scrollButton']));
-  });
-
-  it('switches course term tabs', async () => {
-    const currentTerm = getCurrentTerm();
-    const otherTerm = getCurrentTerms().find((term) => term !== currentTerm)!;
-
-    const currentCourse = createCourse('COMP202', 'foo', currentTerm);
-    const otherCourse = createCourse('COMP303', 'bar', otherTerm);
-
-    getInstructorMock.mockResolvedValue({
-      instructor: { name: 'Instructor Name' },
-      reviews: [],
-      courses: [currentCourse, otherCourse],
-    });
-
-    render(
-      <MemoryRouter initialEntries={['/instructor/Instructor%20Name']}>
-        <Routes>
-          <Route path='/instructor/:name' element={<Instructor />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText('foo')).toBeInTheDocument();
-    expect(screen.queryByText('bar')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('tab', { name: `${otherTerm} 1` }));
-
-    await waitFor(() => expect(screen.getByText('bar')).toBeInTheDocument());
-
-    await waitFor(() =>
-      expect(screen.queryByText('foo')).not.toBeInTheDocument()
-    );
-  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Failed to fetch instructor'
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(
+    await screen.findByRole('heading', { name: 'foo' })
+  ).toBeInTheDocument();
 });
