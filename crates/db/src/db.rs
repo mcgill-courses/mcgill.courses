@@ -48,6 +48,7 @@ impl Db {
 
   pub async fn initialize(&self, options: InitializeOptions) -> Result {
     let initializer = Initializer::new(self.clone(), options);
+
     initializer.run(initializer.sources()?).await
   }
 
@@ -57,9 +58,11 @@ impl Db {
   ) -> Result {
     let initializer = Initializer::new(self.clone(), options);
     let sources = initializer.sources()?;
+
     let metadata = self
       .database
       .collection::<Document>(Self::METADATA_COLLECTION);
+
     let mut seed = doc! {
       "_id": "course-seed",
       "hash": initializer.hash(&sources),
@@ -68,6 +71,7 @@ impl Db {
 
     if metadata.find_one(seed.clone()).await?.is_some() {
       info!("Course seed is up to date");
+
       return Ok(());
     }
 
@@ -1349,8 +1353,10 @@ mod tests {
     let TestContext { db, .. } = TestContext::new().await;
     let directory = TempDir::new().unwrap();
     let path = directory.path().join("foo.json");
+
     let metadata = db.database.collection::<Document>("metadata");
     let filter = doc! { "_id": "course-seed" };
+
     let initialize = || {
       db.initialize_if_changed(InitializeOptions {
         source: directory.path().to_path_buf(),
@@ -1381,21 +1387,26 @@ mod tests {
     let courses = db.database.collection::<Course>("courses");
     courses.delete_many(doc! {}).await.unwrap();
     initialize().await.unwrap();
+
     assert_eq!(db.course_count().await.unwrap(), 0);
 
     metadata
       .update_one(filter.clone(), doc! { "$set": { "schemaVersion": 0 } })
       .await
       .unwrap();
+
     initialize().await.unwrap();
+
     assert_eq!(db.course_count().await.unwrap(), 2);
 
     let previous = metadata.find_one(filter.clone()).await.unwrap().unwrap();
     fs::write(&path, "foo").unwrap();
+
     assert_eq!(
       initialize().await.unwrap_err().to_string(),
       format!("invalid seed file: {}", path.display())
     );
+
     assert_eq!(
       metadata.find_one(filter.clone()).await.unwrap(),
       Some(previous)
@@ -1403,7 +1414,9 @@ mod tests {
 
     fs::write(&path, get_content("update.json")).unwrap();
     initialize().await.unwrap();
+
     assert_eq!(db.course_count().await.unwrap(), 3);
+
     assert_ne!(
       metadata
         .find_one(filter)

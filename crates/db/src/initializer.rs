@@ -44,6 +44,7 @@ impl Initializer {
 
     for (path, content) in sources {
       let name = path.file_name().unwrap_or_default();
+
       hash.update(Sha256::digest(name.as_encoded_bytes()));
       hash.update(Sha256::digest(content.as_bytes()));
     }
@@ -56,6 +57,7 @@ impl Initializer {
 
   pub(crate) async fn run(&self, sources: Vec<(PathBuf, String)>) -> Result {
     self.index().await?;
+
     self.seed(sources).await
   }
 
