@@ -103,6 +103,56 @@ it('expands and scrolls to the linked review', async () => {
   }
 });
 
+it('filters and sorts cached reviews without refetching the course', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+
+  const user = userEvent.setup();
+  const data = payload('202', 2);
+
+  data.course.instructors = [{ name: 'Foo', term: 'Fall 2026' }];
+  data.course.terms = ['Fall 2026'];
+  data.reviews[0] = { ...data.reviews[0], rating: 5, difficulty: 1, likes: -1 };
+  data.reviews[1].instructors = ['bar'];
+
+  const getCourse = vi.spyOn(api, 'getCourseById').mockResolvedValue(data);
+
+  renderCourse();
+
+  const [sort, instructor] = await screen.findAllByRole('combobox');
+
+  const check = async (input: HTMLElement, label: string, order: number[]) => {
+    await user.clear(input);
+    await user.type(input, label);
+    await user.click(await screen.findByRole('option', { name: label }));
+
+    const reviews = screen.getAllByText(/^review 202 [01]$/);
+    const expected = order.map((index) => `review 202 ${index}`);
+
+    expect(reviews.map((review) => review.textContent)).toEqual([
+      ...expected,
+      ...expected,
+    ]);
+  };
+
+  await check(sort, 'Least Recent', [1, 0]);
+  await check(sort, 'Most Recent', [0, 1]);
+  await check(sort, 'Lowest Rating', [1, 0]);
+  await check(sort, 'Highest Rating', [0, 1]);
+  await check(sort, 'Hardest', [1, 0]);
+  await check(sort, 'Easiest', [0, 1]);
+  await check(sort, 'Most Liked', [1, 0]);
+  await check(sort, 'Most Disliked', [0, 1]);
+  await check(instructor, 'Foo', [0]);
+
+  expect(getCourse).toHaveBeenCalledOnce();
+});
+
 it('ignores a late response from the previous course', async () => {
   const first = Promise.withResolvers<GetCourseByIdPayload>();
 
