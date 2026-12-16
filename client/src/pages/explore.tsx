@@ -1,12 +1,13 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import InfiniteScroll from 'react-infinite-scroll-component';
-import { toast } from 'sonner';
+import { useInfiniteScroll } from 'react-infinite-scroll-component';
 
 import { CourseCard } from '../components/course-card';
 import { ExploreFilter, SortByType } from '../components/explore-filter';
 import { JumpToTopButton } from '../components/jump-to-top-button';
 import { Layout } from '../components/layout';
+import { QueryError } from '../components/query-error';
 import { SearchBar } from '../components/search-bar';
 import { FilterToggle } from '../components/ui/filter-toggle';
 import { Skeleton } from '../components/ui/skeleton';
@@ -14,97 +15,69 @@ import { Spinner } from '../components/ui/spinner';
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { useExploreFilterState } from '../hooks/use-explore-filter-state';
 import { api } from '../lib/api';
-import type { Course, CourseFilter } from '../lib/types';
+import type { CourseFilter } from '../lib/types';
 import { CourseSortType } from '../lib/types';
 import { getCurrentTerms } from '../lib/utils';
 
 const COURSE_LIMIT = 20;
 
+const sortFields = {
+  '': {},
+  'Highest Rating': { sortReverse: true, sortType: CourseSortType.Rating },
+  'Lowest Rating': { sortReverse: false, sortType: CourseSortType.Rating },
+  Hardest: { sortReverse: true, sortType: CourseSortType.Difficulty },
+  Easiest: { sortReverse: false, sortType: CourseSortType.Difficulty },
+  'Most Reviews': { sortReverse: true, sortType: CourseSortType.ReviewCount },
+  'Least Reviews': { sortReverse: false, sortType: CourseSortType.ReviewCount },
+} satisfies Record<SortByType, CourseFilter>;
+
+const orUndefined = (values: string[]) => (values.length ? values : undefined);
+
 export const Explore = () => {
-  const [courseCount, setCourseCount] = useState<number | undefined>(undefined);
-  const [courses, setCourses] = useState<Course[] | undefined>(undefined);
-  const [hasMore, setHasMore] = useState(true);
-  const [offset, setOffset] = useState(COURSE_LIMIT);
-  const [query, setQuery] = useState<string>('');
-  const [searchSelected, setSearchSelected] = useState<boolean>(false);
-
-  const currentTerms = getCurrentTerms();
+  const [query, setQuery] = useState('');
+  const [searchSelected, setSearchSelected] = useState(false);
   const debouncedQuery = useDebouncedValue(query, 250);
-
   const { selectedSubjects, selectedLevels, selectedTerms, sortBy } =
     useExploreFilterState();
 
-  const orUndefined = (arr: string[]) => (arr.length === 0 ? undefined : arr);
-
-  const getSortFields = useCallback(
-    (
-      sort: SortByType
-    ): { sortReverse: boolean; sortType: CourseSortType } | undefined => {
-      switch (sort) {
-        case '':
-          return undefined;
-        case 'Highest Rating':
-          return { sortReverse: true, sortType: CourseSortType.Rating };
-        case 'Lowest Rating':
-          return { sortReverse: false, sortType: CourseSortType.Rating };
-        case 'Hardest':
-          return { sortReverse: true, sortType: CourseSortType.Difficulty };
-        case 'Easiest':
-          return { sortReverse: false, sortType: CourseSortType.Difficulty };
-        case 'Most Reviews':
-          return { sortReverse: true, sortType: CourseSortType.ReviewCount };
-        case 'Least Reviews':
-          return { sortReverse: false, sortType: CourseSortType.ReviewCount };
-      }
-    },
-    [sortBy]
-  );
-
-  const sortFields = getSortFields(sortBy);
-
   const filters: CourseFilter = {
+    ...sortFields[sortBy],
     levels: orUndefined(selectedLevels.map((level) => level.charAt(0))),
-    query: debouncedQuery === '' ? undefined : debouncedQuery,
-    sortReverse: sortFields?.sortReverse,
-    sortType: sortFields?.sortType,
+    query: debouncedQuery || undefined,
     subjects: orUndefined(selectedSubjects),
     terms: orUndefined(
-      selectedTerms.map(
-        (term) =>
-          currentTerms.filter(
-            (currentTerm) => currentTerm.split(' ')[0] === term
-          )[0]
+      getCurrentTerms().filter((term) =>
+        selectedTerms.includes(term.split(' ')[0])
       )
     ),
   };
 
-  useEffect(() => {
-    api
-      .getCourses(COURSE_LIMIT, 0, true, filters)
-      .then((data) => {
-        setCourses(data.courses);
-        setCourseCount(data.courseCount);
-      })
-      .catch(() => {
-        toast.error('Failed to fetch courses, please try again later');
-      });
-    setHasMore(true);
-    setOffset(COURSE_LIMIT);
-  }, [selectedSubjects, selectedLevels, selectedTerms, sortBy, debouncedQuery]);
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchNextPageError,
+    isFetching,
+    isFetchingNextPage,
+    refetch,
+    status,
+  } = useInfiniteQuery({
+    queryKey: ['courses', filters],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api.getCourses(COURSE_LIMIT, pageParam, pageParam === 0, filters, signal),
+    getNextPageParam: (page, _, offset) =>
+      page.courses.length === COURSE_LIMIT ? offset + COURSE_LIMIT : undefined,
+    retry: false,
+  });
 
-  const fetchMore = async () => {
-    const batch = await api.getCourses(COURSE_LIMIT, offset, false, filters);
-
-    if (batch.courses.length === 0) {
-      setHasMore(false);
-    } else {
-      const newCourses = courses
-        ? courses.concat(batch.courses)
-        : batch.courses;
-      setCourses(newCourses);
-      setOffset((prev) => prev + COURSE_LIMIT);
-    }
-  };
+  const courses = data?.pages.flatMap((page) => page.courses) ?? [];
+  const courseCount = data?.pages[0].courseCount;
+  const { sentinelRef } = useInfiniteScroll({
+    dataLength: courses.length,
+    hasMore: hasNextPage && !isFetching && status === 'success',
+    next: fetchNextPage,
+  });
 
   return (
     <Layout>
@@ -152,65 +125,55 @@ export const Explore = () => {
             </FilterToggle>
           </div>
           <div className='lg:flex-1'>
-            <InfiniteScroll
-              dataLength={courses?.length || 0}
-              hasMore={hasMore}
-              loader={
-                (courses?.length || 0) >= 20 &&
-                hasMore && (
-                  <div className='mt-4 text-center'>
-                    <Spinner />
-                  </div>
-                )
-              }
-              next={fetchMore}
-              style={{ overflowY: 'hidden' }}
-            >
-              <div className='ml-auto flex w-full max-w-xl flex-col'>
-                {courses ? (
-                  <Fragment>
-                    <SearchBar
-                      handleInputChange={(value) => setQuery(value)}
-                      iconStyle='mt-2 lg:mt-0'
-                      inputStyle='block rounded-lg w-full bg-slate-200 p-3 pr-5 pl-10 text-sm text-black outline-none dark:border-neutral-50 dark:bg-neutral-800 dark:text-gray-200 dark:placeholder:text-neutral-500'
-                      outerInputStyle='my-2 mt-4 lg:mt-2'
-                      placeholder='Search by course, subject, or professor'
-                      searchSelected={searchSelected}
-                      setSearchSelected={setSearchSelected}
-                    />
-                    {courses.map((course) => (
-                      <CourseCard
-                        className='my-1.5'
-                        course={course}
-                        key={course._id}
-                        query={query}
-                      />
-                    ))}
-                  </Fragment>
-                ) : (
-                  <div className='mx-2'>
-                    <Skeleton
-                      className='mb-2 rounded-lg first:mt-2'
-                      count={10}
-                      height={256}
-                    />
-                  </div>
+            <div className='ml-auto flex w-full max-w-xl flex-col'>
+              <SearchBar
+                handleInputChange={setQuery}
+                iconStyle='mt-2 lg:mt-0'
+                inputStyle='block rounded-lg w-full bg-slate-200 p-3 pr-5 pl-10 text-sm text-black outline-none dark:border-neutral-50 dark:bg-neutral-800 dark:text-gray-200 dark:placeholder:text-neutral-500'
+                outerInputStyle='my-2 mt-4 lg:mt-2'
+                placeholder='Search by course, subject, or professor'
+                searchSelected={searchSelected}
+                setSearchSelected={setSearchSelected}
+              />
+              {status === 'pending' && (
+                <div className='mx-2'>
+                  <Skeleton
+                    className='mb-2 rounded-lg first:mt-2'
+                    count={10}
+                    height={256}
+                  />
+                </div>
+              )}
+              {courses.map((course) => (
+                <CourseCard
+                  className='my-1.5'
+                  course={course}
+                  key={course._id}
+                  query={debouncedQuery}
+                />
+              ))}
+              <div
+                ref={sentinelRef}
+                className='mt-4 text-center text-gray-500 dark:text-gray-400'
+              >
+                {isFetchingNextPage && <Spinner />}
+                {status === 'error' && (
+                  <QueryError
+                    message='Failed to fetch courses.'
+                    retry={() =>
+                      isFetchNextPageError ? fetchNextPage() : refetch()
+                    }
+                  />
                 )}
-                {!hasMore ? (
-                  courses?.length ? (
-                    <div className='mx-auto mt-4 text-center'>
-                      <p className='text-gray-500 dark:text-gray-400'>
-                        No more courses to show
-                      </p>
-                    </div>
-                  ) : (
-                    <div className='mt-4 text-center'>
-                      <Spinner />
-                    </div>
-                  )
-                ) : null}
+                {status === 'success' && !hasNextPage && (
+                  <p>
+                    {courses.length === 0
+                      ? 'No courses match your search'
+                      : 'No more courses to show'}
+                  </p>
+                )}
               </div>
-            </InfiniteScroll>
+            </div>
           </div>
           <div className='m-2 mx-4 hidden lg:flex'>
             <ExploreFilter variant='desktop' />
