@@ -1,130 +1,136 @@
-import { render, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { vi } from 'vitest';
-import type { Mock } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '../lib/api';
 import type { Notification } from '../lib/types';
 import { NotificationDropdown } from './notification-dropdown';
 
-const courseReviewMock = vi.hoisted(() =>
-  vi.fn((props: any) => (
-    <div data-testid='notification-review' data-attachment={props.attachment} />
-  ))
-);
-
-const IntersectionObserverMock = vi.fn().mockImplementation(function () {
-  return {
-    observe: vi.fn(),
-    unobserve: vi.fn(),
-    disconnect: vi.fn(),
-    takeRecords: vi.fn(),
-    root: null,
-    rootMargin: '',
-    thresholds: [],
-  };
-});
-
-beforeAll(() => {
-  Object.defineProperty(window, 'IntersectionObserver', {
-    configurable: true,
-    writable: true,
-    value: IntersectionObserverMock,
-  });
-});
-
-vi.mock('./course-review', () => ({
-  CourseReview: courseReviewMock,
-  ReviewAttachment: {
-    ScrollButton: 'scrollButton',
-    CopyButton: 'copyButton',
+const notification = (userId: string): Notification => ({
+  review: {
+    courseId: 'COMP202',
+    userId,
+    timestamp: '1700000000000',
+    content: userId,
+    difficulty: 3,
+    instructors: ['baz'],
+    likes: 0,
+    rating: 4,
   },
-}));
+  seen: false,
+  userId: 'qux',
+});
 
-vi.mock('@headlessui/react', () => {
-  const Menu = ({ children }: { children: any }) => {
-    if (typeof children === 'function') {
-      return <>{children({ open: true })}</>;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
     }
-    return <>{children}</>;
-  };
-
-  Menu.Button = ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
   );
 
-  Menu.Items = ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  );
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        private callback: (entries: { isIntersecting: boolean }[]) => void
+      ) {}
 
-  Menu.Item = ({ children }: { children: () => React.ReactNode }) => (
-    <div>{children()}</div>
-  );
+      observe(element: Element) {
+        if (element.textContent?.includes('foo'))
+          this.callback([{ isIntersecting: true }]);
+      }
 
-  return {
-    Menu,
-    Transition: ({ children }: { children: React.ReactNode }) => (
-      <>{children}</>
-    ),
-  };
+      disconnect() {}
+    }
+  );
 });
 
-vi.mock('sonner', () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-  },
-}));
-
-vi.mock('../lib/api', () => ({
-  api: {
-    updateNotification: vi.fn(),
-    deleteNotification: vi.fn(),
-  },
-}));
-
-const updateNotificationMock = api.updateNotification as Mock;
-const deleteNotificationMock = api.deleteNotification as Mock;
-
-describe('NotificationDropdown', () => {
-  beforeEach(() => {
-    courseReviewMock.mockClear();
-    updateNotificationMock.mockReset();
-    deleteNotificationMock.mockReset();
+const openDropdown = async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
   });
 
-  it('renders notifications with scrollable attachments', async () => {
-    const notifications: Notification[] = [
-      {
-        review: {
-          courseId: 'COMP202',
-          userId: 'user-1',
-          timestamp: '1700000000000',
-          content: 'New review',
-          difficulty: 3,
-          instructors: ['Instructor'],
-          likes: 0,
-          rating: 4,
-        },
-        seen: false,
-        userId: 'user-1',
-      },
-    ];
-
-    const setNotifications = vi.fn();
-
-    render(
+  render(
+    <QueryClientProvider client={client}>
       <MemoryRouter>
-        <NotificationDropdown
-          notifications={notifications}
-          setNotifications={setNotifications}
-        />
+        <NotificationDropdown userId='qux' />
       </MemoryRouter>
-    );
+    </QueryClientProvider>
+  );
 
-    await waitFor(() => expect(courseReviewMock).toHaveBeenCalled());
+  await user.click(screen.getByRole('button', { name: 'Notifications' }));
 
-    const [[props]] = courseReviewMock.mock.calls;
-    expect(props.attachment).toBe('scrollButton');
-  });
+  return { client, user };
+};
+
+it('retries a failed notification query', async () => {
+  vi.spyOn(api, 'getNotifications')
+    .mockRejectedValueOnce(new Error('foo'))
+    .mockResolvedValueOnce([]);
+
+  const { user } = await openDropdown();
+
+  await user.click(
+    await screen.findByText('Failed to get notifications. Try again')
+  );
+
+  expect(
+    await screen.findByText(
+      'All caught up! Subscribe to courses to get notified when a user leaves a review.'
+    )
+  ).toBeInTheDocument();
+});
+
+it('marks only the visible review as read and deletes it independently', async () => {
+  const foo = notification('foo');
+  const bar = notification('bar');
+
+  vi.spyOn(api, 'getNotifications')
+    .mockResolvedValueOnce([foo, bar])
+    .mockImplementation(() => new Promise(() => {}));
+
+  const read = vi
+    .spyOn(api, 'updateNotification')
+    .mockResolvedValue(new Response());
+  const remove = vi
+    .spyOn(api, 'deleteNotification')
+    .mockResolvedValue(new Response());
+
+  const { client, user } = await openDropdown();
+
+  await waitFor(() =>
+    expect(client.getQueryData(['notifications', 'qux'])).toEqual([
+      { ...foo, seen: true },
+      bar,
+    ])
+  );
+
+  expect(read.mock.calls).toEqual([['COMP202', 'foo', true]]);
+  expect(
+    screen.getAllByRole('link', {
+      name: 'Open COMP202 and scroll to this review',
+    })[0]
+  ).toHaveAttribute('href', '/course/comp-202?review=foo');
+
+  await user.click(
+    screen.getAllByRole('button', {
+      name: 'Delete notification for COMP202',
+    })[0]
+  );
+
+  await waitFor(() =>
+    expect(client.getQueryData(['notifications', 'qux'])).toEqual([bar])
+  );
+
+  expect(remove.mock.calls).toEqual([['COMP202', 'foo']]);
 });

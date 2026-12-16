@@ -1,4 +1,5 @@
-import { PropsWithChildren, createContext, useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { PropsWithChildren, createContext, useEffect } from 'react';
 import { toast } from 'sonner';
 
 import { api } from '../lib/api';
@@ -7,22 +8,23 @@ import type { User } from '../lib/types';
 export const AuthContext = createContext<User | undefined>(undefined);
 
 const AuthProvider = ({ children }: PropsWithChildren) => {
-  const [user, setUser] = useState<User>();
-  const [loading, setLoading] = useState(true);
+  const { data, isError, isPending } = useQuery({
+    queryKey: ['user'],
+    queryFn: ({ signal }) => api.getUser(signal),
+    networkMode: 'always',
+    retry: false,
+    staleTime: Infinity,
+  });
 
   useEffect(() => {
-    setLoading(true);
+    if (isError) toast.error('Failed to fetch user');
+  }, [isError]);
 
-    api
-      .getUser()
-      .then((data) => setUser(data.user))
-      .catch(() => toast.error('Failed to fetch user'))
-      .finally(() => setLoading(false));
-  }, []);
+  if (isPending) return null;
 
   return (
-    <AuthContext.Provider value={user}>
-      {!loading && children}
+    <AuthContext.Provider value={data?.user ?? undefined}>
+      {children}
     </AuthContext.Provider>
   );
 };
