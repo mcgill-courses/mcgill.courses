@@ -21,6 +21,24 @@ afterEach(() => {
   localStorage.clear();
 });
 
+const renderSchedule = (entry = '/') => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <HelmetProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <ScheduleBuilder />
+        </MemoryRouter>
+      </HelmetProvider>
+    </QueryClientProvider>
+  );
+
+  return userEvent.setup();
+};
+
 it('keeps the saved schedule and retries only the failed course', async () => {
   const terms = getCurrentTerms();
   const selectedTerm = terms[0];
@@ -50,20 +68,7 @@ it('keeps the saved schedule and retries only the failed course', async () => {
 
   vi.stubGlobal('fetch', fetch);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  const user = userEvent.setup();
-
-  render(
-    <QueryClientProvider client={client}>
-      <HelmetProvider>
-        <MemoryRouter>
-          <ScheduleBuilder />
-        </MemoryRouter>
-      </HelmetProvider>
-    </QueryClientProvider>
-  );
+  const user = renderSchedule();
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Could not load BARR200.'
@@ -85,4 +90,47 @@ it('keeps the saved schedule and retries only the failed course', async () => {
     '/api/courses/BARR200?with_averages=false&with_reviews=false',
     '/api/courses/BARR200?with_averages=false&with_reviews=false',
   ]);
+});
+
+it('keeps the loaded course when removing a missing course from a shared schedule', async () => {
+  const terms = getCurrentTerms();
+  const term = terms[0];
+
+  const block = {
+    display: 'Lec 001',
+    timeblocks: [{ day: '2', t1: '540', t2: '600' }],
+  };
+
+  const course = {
+    _id: 'FOOO100',
+    title: 'foo',
+    schedule: [{ term, blocks: [block] }],
+  };
+
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ course }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+  vi.stubGlobal('fetch', fetch);
+
+  const user = renderSchedule(
+    '/?course=fooo100&course=FOOO100&course=barr200&pin=barr200:bar'
+  );
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Remove BARR200' })
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Pin FOOO 100 Lec 001' })
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Unpin FOOO 100 Lec 001' })
+  );
+
+  const schedule = readStoredSchedule(terms)?.schedulesByTerm[term];
+
+  expect(schedule?.selectedCourseIds).toEqual(['FOOO100']);
+  expect(schedule?.pinnedOptions).toEqual({});
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
