@@ -11,3 +11,4 @@
 .git
 .playwright-mcp
 /courses.json
+/seed

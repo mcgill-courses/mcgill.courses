@@ -1,7 +1,7 @@
 use super::*;
 
-#[derive(Parser)]
+#[derive(Args, Debug)]
 pub(crate) struct Options {
-  #[clap(long, default_value = "courses.json")]
-  pub(crate) source: PathBuf,
+  #[arg(long, global = true, default_value = "admin", help = "Database name")]
+  pub(crate) db_name: String,
 }
