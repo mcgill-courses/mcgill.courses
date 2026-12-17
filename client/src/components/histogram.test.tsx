@@ -108,4 +108,12 @@ describe('Histogram', () => {
 
     expect(root).toHaveClass('relative', 'w-fit', 'text-blue-500');
   });
+
+  it('renders a bar for each value when max changes', () => {
+    const { rerender } = render(<Histogram {...baseProps} />);
+
+    rerender(<Histogram {...baseProps} max={6} />);
+
+    expect(screen.getAllByTestId('tooltip')).toHaveLength(6);
+  });
 });

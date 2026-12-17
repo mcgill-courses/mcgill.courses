@@ -59,7 +59,8 @@ export const Histogram = ({
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    setLoaded(true);
+    const frame = requestAnimationFrame(() => setLoaded(true));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const distribution = useMemo(
@@ -68,7 +69,7 @@ export const Histogram = ({
         acc[curr - 1]++;
         return acc;
       }, Array(max).fill(0)),
-    [data]
+    [data, max]
   );
 
   const chartHeight = height - 14;

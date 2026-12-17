@@ -45,7 +45,8 @@ const FillBar = ({ width, percentage, variant }: FillBarProps) => {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    setLoaded(true);
+    const frame = requestAnimationFrame(() => setLoaded(true));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const fillWidth = `${!loaded ? 0 : Math.min(100, percentage)}%`;
