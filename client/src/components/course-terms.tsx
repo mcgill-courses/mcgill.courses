@@ -2,7 +2,7 @@ import { AnimatePresence, m } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { Leaf, Snowflake, Sun, X } from 'lucide-react';
 import type { ReactElement } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { twMerge } from 'tailwind-merge';
 
@@ -71,10 +71,6 @@ export const CourseTerms = ({ course, variant, query }: CourseTermsProps) => {
   const handleToggle = (i: number) => {
     setExpandedState(expandedState.map((val, idx) => (idx === i ? !val : val)));
   };
-
-  useEffect(() => {
-    setExpandedState(initialExpandedState());
-  }, [course]);
 
   const currentlyOfferedTerms = course.terms.filter((c) =>
     getCurrentTerms().includes(c)

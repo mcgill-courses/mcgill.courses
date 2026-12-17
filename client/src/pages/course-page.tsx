@@ -82,6 +82,7 @@ const CourseDetails = ({
     null
   );
   const [showAllReviews, setShowAllReviews] = useState(false);
+  const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
   const [filters, setFilters] = useState(defaultReviewFilters);
 
   const showingReviews = useMemo(
@@ -93,6 +94,15 @@ const CourseDetails = ({
   const reviewId = searchParams.get('review');
   const lastScrollTarget = useRef<string | null>(null);
 
+  if (
+    reviewId &&
+    reviewId !== expandedReviewId &&
+    allReviews.some((review) => review.userId === reviewId)
+  ) {
+    setExpandedReviewId(reviewId);
+    setShowAllReviews(true);
+  }
+
   useEffect(() => {
     if (!reviewId || lastScrollTarget.current === reviewId) return;
 
@@ -100,15 +110,7 @@ const CourseDetails = ({
     const elementId = `${desktop ? 'desktop' : 'mobile'}-review-${reviewId}`;
     const element = document.getElementById(elementId);
 
-    if (!element) {
-      if (
-        !showAllReviews &&
-        allReviews.some((review) => review.userId === reviewId)
-      )
-        setShowAllReviews(true);
-
-      return;
-    }
+    if (!element) return;
 
     const frame = requestAnimationFrame(() => {
       lastScrollTarget.current = reviewId;
@@ -117,7 +119,7 @@ const CourseDetails = ({
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [allReviews, reviewId, showAllReviews]);
+  }, [reviewId, showAllReviews]);
 
   useEffect(() => {
     if (!highlightedReviewId) return;

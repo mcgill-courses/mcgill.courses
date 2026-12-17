@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { twMerge } from 'tailwind-merge';
 
@@ -319,37 +319,29 @@ type CourseScheduleProps = {
 export const CourseSchedule = ({ course, className }: CourseScheduleProps) => {
   const schedules = course.schedule;
 
-  if (!schedules) {
-    return null;
-  }
-
   const offeredTerms = sortTerms(
-    uniq(schedules.map((schedule) => schedule.term)).filter(
+    uniq((schedules ?? []).map((schedule) => schedule.term)).filter(
       (term): term is string => term != null && course.terms.includes(term)
     )
   );
 
-  const [selectedTerm, setSelectedTerm] = useState(
-    getDefaultTerm(offeredTerms)
-  );
+  const [selectedTerm, setSelectedTerm] = useState<string>();
 
   const [showAll, setShowAll] = useState(false);
 
-  const scheduleByTerm = useMemo(() => getSections(schedules), [course]);
-
-  const [blocks, setBlocks] = useState(
-    selectedTerm ? scheduleByTerm[selectedTerm] : undefined
+  const scheduleByTerm = useMemo(
+    () => getSections(schedules ?? []),
+    [schedules]
   );
 
-  useEffect(() => {
-    setSelectedTerm(getDefaultTerm(offeredTerms));
-  }, [course]);
+  const activeTerm =
+    selectedTerm && offeredTerms.includes(selectedTerm)
+      ? selectedTerm
+      : getDefaultTerm(offeredTerms);
 
-  useEffect(() => {
-    setBlocks(selectedTerm ? scheduleByTerm[selectedTerm] : undefined);
-  }, [course, selectedTerm]);
+  const blocks = activeTerm ? scheduleByTerm[activeTerm] : undefined;
 
-  if (!selectedTerm || !blocks) {
+  if (!activeTerm || !blocks) {
     return null;
   }
 
@@ -366,7 +358,7 @@ export const CourseSchedule = ({ course, className }: CourseScheduleProps) => {
             key={term}
             className={twMerge(
               `flex-1 cursor-pointer border-b-neutral-200 p-2 text-center text-sm font-medium transition duration-300 ease-in-out sm:text-base dark:border-b-neutral-600 dark:text-gray-200`,
-              term === selectedTerm
+              term === activeTerm
                 ? 'bg-slate-50 dark:bg-neutral-800'
                 : 'bg-slate-200 hover:bg-slate-100 dark:bg-neutral-600 dark:hover:bg-neutral-700',
               i === 0 ? 'rounded-tl-lg' : '',
@@ -390,7 +382,7 @@ export const CourseSchedule = ({ course, className }: CourseScheduleProps) => {
                     key={s.display}
                     block={s}
                     course={course}
-                    term={selectedTerm}
+                    term={activeTerm}
                   />
                 ))
               : blocks
@@ -400,7 +392,7 @@ export const CourseSchedule = ({ course, className }: CourseScheduleProps) => {
                       key={s.display}
                       block={s}
                       course={course}
-                      term={selectedTerm}
+                      term={activeTerm}
                     />
                   ))}
           </tbody>

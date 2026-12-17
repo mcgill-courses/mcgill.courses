@@ -1,13 +1,6 @@
 import { AnimatePresence, m } from 'framer-motion';
 import { ChevronDown, LineChart, List } from 'lucide-react';
-import {
-  Fragment,
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react';
+import { Fragment, Suspense, lazy, useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { twMerge } from 'tailwind-merge';
 
@@ -54,12 +47,6 @@ export const CourseAverages = ({ course, averages }: CourseAveragesProps) => {
     () => setShowGraph((prev) => !prev),
     []
   );
-
-  useEffect(() => {
-    setExpandedState(initialExpandedState());
-    setShowAll(false);
-    setShowGraph(false);
-  }, [course]);
 
   const ToggleButtonIcon = showGraph ? List : LineChart;
 

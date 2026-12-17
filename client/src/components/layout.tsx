@@ -5,12 +5,11 @@ import { Navbar } from './navbar';
 
 type LayoutProps = {
   children: React.ReactNode;
-  preventScroll?: boolean;
 };
 
-export const Layout = ({ children, preventScroll }: LayoutProps) => {
+export const Layout = ({ children }: LayoutProps) => {
   useEffect(() => {
-    if (!preventScroll) window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
   }, []);
 
   return (

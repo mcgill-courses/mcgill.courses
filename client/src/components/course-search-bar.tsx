@@ -1,5 +1,5 @@
 import { Layers, User } from 'lucide-react';
-import { RefObject, useEffect, useState } from 'react';
+import { RefObject, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { twMerge } from 'tailwind-merge';
 
@@ -147,14 +147,7 @@ export const CourseSearchBar = ({
   const showEmptyState =
     Boolean(results.query?.trim()) && length === 0 && !showExploreButton;
 
-  useEffect(() => {
-    if (length === 0) {
-      setSelectedIndex(0);
-      return;
-    }
-
-    setSelectedIndex((index) => Math.min(index, length - 1));
-  }, [length]);
+  const activeIndex = Math.min(selectedIndex, Math.max(length - 1, 0));
 
   const resetSelection = (query: string) => {
     setSelectedIndex(0);
@@ -181,28 +174,24 @@ export const CourseSearchBar = ({
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setSelectedIndex((prevIndex) =>
-        prevIndex > 0 ? prevIndex - 1 : length - 1
-      );
+      setSelectedIndex(activeIndex > 0 ? activeIndex - 1 : length - 1);
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setSelectedIndex((prevIndex) =>
-        prevIndex < length - 1 ? prevIndex + 1 : 0
-      );
+      setSelectedIndex(activeIndex < length - 1 ? activeIndex + 1 : 0);
     }
 
-    if (selectedIndex > -1 && event.key === 'Enter' && length !== 0) {
+    if (activeIndex > -1 && event.key === 'Enter' && length !== 0) {
       event.preventDefault();
       const input = event.currentTarget;
 
-      if (selectedIndex < results.courses.length) {
-        void selectCourse(results.courses[selectedIndex]).then((selected) => {
+      if (activeIndex < results.courses.length) {
+        void selectCourse(results.courses[activeIndex]).then((selected) => {
           if (selected && onResultClick) {
             input.blur();
           }
         });
       } else {
-        const instructor = instructors[selectedIndex - results.courses.length];
+        const instructor = instructors[activeIndex - results.courses.length];
 
         if (!instructor) return;
 
@@ -239,7 +228,7 @@ export const CourseSearchBar = ({
               <SearchResult
                 index={index}
                 query={results.query}
-                selectedIndex={selectedIndex}
+                selectedIndex={activeIndex}
                 text={`${spliceCourseCode(result._id, ' ')} - ${result.title}`}
                 type='course'
                 url={
@@ -261,7 +250,7 @@ export const CourseSearchBar = ({
               <SearchResult
                 index={results.courses.length + index}
                 query={results.query}
-                selectedIndex={selectedIndex}
+                selectedIndex={activeIndex}
                 text={result}
                 type='instructor'
                 url={`/instructor/${encodeURIComponent(result)}`}
