@@ -121,6 +121,10 @@ serve:
 services:
   docker compose up --no-recreate -d
 
+[group: 'dev']
+storybook:
+  pnpm -r run storybook
+
 [group: 'test']
 test *filter:
   cargo test --all {{ filter }}

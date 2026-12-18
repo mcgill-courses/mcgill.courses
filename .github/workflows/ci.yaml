@@ -75,6 +75,9 @@ jobs:
       - name: Test (unit)
         run: pnpm -r run test --reporter verbose
 
+      - name: Build Storybook
+        run: pnpm -r run build-storybook
+
       - name: Install toolchain
         id: toolchain
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
