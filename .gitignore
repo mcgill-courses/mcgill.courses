@@ -12,6 +12,7 @@ node_modules/
 /target
 dist/
 dist-ssr/
+storybook-static/
 
 # Coverage
 coverage/
