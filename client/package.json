@@ -47,7 +47,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.14",
+    "@testing-library/user-event": "^14.6.15",
     "@trivago/prettier-plugin-sort-imports": "^7.0.0",
     "@types/google.maps": "^3.67.0",
     "@types/node": "^26.6.6",
