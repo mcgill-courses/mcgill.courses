@@ -84,7 +84,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926
+      - uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
 
       - &mongodb
         name: Start MongoDB
@@ -127,7 +127,7 @@ jobs:
           toolchain: stable
           components: llvm-tools-preview
 
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926
+      - uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
 
       - name: Info
         run: |
@@ -171,7 +171,7 @@ jobs:
           components: clippy, rustfmt
           toolchain: stable
 
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926
+      - uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
 
       - *mongodb
 
