@@ -169,7 +169,7 @@ mod tests {
       .mock("GET", "/always-fail")
       .with_status(500)
       .with_body("error")
-      .expect(4)  // Initial attempt + 3 retries.
+      .expect(4) // Initial attempt + 3 retries.
       .create();
 
     let client = reqwest::blocking::Client::builder()
@@ -194,7 +194,7 @@ mod tests {
       .mock("GET", "/long-retry")
       .with_status(500)
       .with_body("error")
-      .expect(10)  // Initial attempt + 9 retries.
+      .expect(10) // Initial attempt + 9 retries.
       .create();
 
     let client = reqwest::blocking::Client::builder()
